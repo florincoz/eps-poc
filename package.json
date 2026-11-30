@@ -26,7 +26,7 @@
     "dev:dashboard-app": "vite apps/dashboard-app",
     "dev:office-api": "nest start office-api --watch --env-file .env",
     "dev:office-app": "vite apps/office-app",
-    "dev:billing-api": "nest start billing-api --watch"
+    "dev:billing-api": "nest start billing-api --watch --env-file .env"
   },
   "dependencies": {
     "@ai-sdk/openai": "^3.0.147",

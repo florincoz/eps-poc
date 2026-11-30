@@ -18,8 +18,8 @@ export class TicketTierRepository {
     return event ?? null;
   }
 
-  async findInventoryId(eventId: string, publishedOnly: boolean): Promise<string | null> {
-    const [event]: { inventoryId: string | null }[] = await this.database.query(`
+  async findInventoryId(eventId: string, publishedOnly: boolean, manager = this.database.manager): Promise<string | null> {
+    const [event]: { inventoryId: string | null }[] = await manager.query(`
       SELECT ticket_inventory_id AS "inventoryId" FROM events
       WHERE id = $1 AND (NOT $2::boolean OR (status = 'published' AND deleted_at IS NULL))
     `, [eventId, publishedOnly]);

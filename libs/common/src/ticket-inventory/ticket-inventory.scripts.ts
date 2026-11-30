@@ -46,7 +46,7 @@ local function tierCounts(id)
     or available + held + committed ~= tier.capacity then
     return nil, 'UNAVAILABLE'
   end
-  return {tier = tier, available = available, held = held}
+  return {tier = tier, available = available, held = held, committed = committed}
 end
 
 if not isReady() then return {'UNAVAILABLE'} end
@@ -72,15 +72,16 @@ local function response(hold)
   return {'OK', cjson.encode(hold), tostring(now)}
 end
 
-local function release(hold, status)
+local function release(hold, status, counter)
+  local reserved = counter or 'held'
   local allocated = count(redis.call('HGET', stock, accountField))
   if not allocated or allocated < hold.quantity then return pause() end
   for _, item in ipairs(hold.items) do
     local counts = tierCounts(item.tierId)
-    if not counts or counts.held < item.quantity then return pause() end
+    if not counts or counts[reserved] < item.quantity then return pause() end
   end
   for _, item in ipairs(hold.items) do
-    redis.call('HINCRBY', stock, 'held:' .. item.tierId, -item.quantity)
+    redis.call('HINCRBY', stock, reserved .. ':' .. item.tierId, -item.quantity)
     redis.call('HINCRBY', stock, 'available:' .. item.tierId, item.quantity)
   end
   if allocated == hold.quantity then
@@ -180,7 +181,7 @@ return response(hold)
 `;
 
 export const updateHoldScript = inventoryFunctions + holdFunctions + `
-local action, value = ARGV[4], ARGV[5]
+local action, value, intentId = ARGV[4], ARGV[5], ARGV[6]
 if not hold then return {'NOT_FOUND'} end
 if hasDeadline and hold.expiresAt <= now then
   return release(hold, 'expired')
@@ -195,17 +196,40 @@ if action == 'cancel' then
 end
 
 if action == 'begin' then
-  if hold.status == 'processing' then return response(hold) end
+  if hold.status == 'processing' and (hold.paymentIntentId or '') == intentId then return response(hold) end
   if hold.status ~= 'active' then return {'STATE_CONFLICT'} end
   hold.status = 'processing'
+  hold.paymentIntentId = intentId
+  hold.originalExpiresAt = hold.expiresAt
   hold.expiresAt = hold.expiresAt + tonumber(value)
   redis.call('SET', holdKey, cjson.encode(hold))
   redis.call('ZADD', deadlines, hold.expiresAt, member)
   return response(hold)
 end
 
+if action == 'restore' then
+  if hold.status == 'active' or hold.status == 'canceled' then return response(hold) end
+  if hold.status ~= 'processing' or hold.paymentIntentId ~= intentId then return {'STATE_CONFLICT'} end
+  hold.expiresAt = hold.originalExpiresAt
+  if hold.expiresAt <= now then return release(hold, 'expired') end
+  hold.status = 'active'
+  hold.paymentIntentId = nil
+  hold.originalExpiresAt = nil
+  redis.call('SET', holdKey, cjson.encode(hold))
+  redis.call('ZADD', deadlines, hold.expiresAt, member)
+  return response(hold)
+end
+
+if action == 'refund' then
+  if hold.status == 'canceled' then return response(hold) end
+  if hold.paymentIntentId ~= intentId then return {'STATE_CONFLICT'} end
+  if hold.status == 'processing' then return release(hold, 'canceled') end
+  if hold.status == 'committed' and hold.paymentId == value then return release(hold, 'canceled', 'committed') end
+  return {'STATE_CONFLICT'}
+end
+
 if hold.status == 'committed' and hold.paymentId == value then return response(hold) end
-if hold.status ~= 'processing' then return {'STATE_CONFLICT'} end
+if hold.status ~= 'processing' or (hold.paymentIntentId or '') ~= intentId then return {'STATE_CONFLICT'} end
 for _, item in ipairs(hold.items) do
   local counts = tierCounts(item.tierId)
   if not counts or counts.held < item.quantity then return pause() end

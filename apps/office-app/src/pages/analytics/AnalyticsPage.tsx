@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getAnalyticsInsights, getAnalyticsOverview, getAnalyticsTrends, getRevenueReport } from '../../api/analytics-api';
+import { getPaymentProviderAnalytics } from '../../api/payment-providers-api';
 import type { DemandBreakdownRowInterface } from '../../api/interfaces/demand-breakdown-row.interface';
 import { FunnelChart, RankedBarChart } from '../../components/charts/AnalyticsCharts';
 import { ShieldIcon } from '../../components/Icons';
@@ -14,6 +15,7 @@ import { ActionCards, DemandOutlook, InterestGroups } from './InsightSections';
 import { KpiGrid } from './KpiGrid';
 import { LiveTotals } from './LiveTotals';
 import { OrganizerSection, SearchHealthSection, SupplyGapSection } from './OfficeSections';
+import { PaymentProviderSection } from './PaymentProviderSection';
 import { RevenueSection } from './RevenueSection';
 import { TrendSection } from './TrendSection';
 
@@ -48,6 +50,7 @@ export function AnalyticsPage() {
   const trends = useAnalyticsReport('trends', (token) => getAnalyticsTrends(query, token), [queryKey]);
   const insights = useAnalyticsReport('insights', (token) => getAnalyticsInsights(query, token), [queryKey]);
   const revenue = useAnalyticsReport('revenue', (token) => getRevenueReport(query, token), [queryKey]);
+  const paymentProviders = useAnalyticsReport('payment providers', getPaymentProviderAnalytics, []);
 
   useEffect(() => {
     if (overview.data && !city && !category) {
@@ -146,6 +149,7 @@ export function AnalyticsPage() {
             <PanelSkeleton wide />
           )}
 
+          <PaymentProviderSection report={paymentProviders.data} error={paymentProviders.error?.message} reload={paymentProviders.reload} />
           {trends.data ? <TrendSection weeks={trends.data.weeks} /> : <PanelSkeleton wide />}
 
           <AnalyticsPanel

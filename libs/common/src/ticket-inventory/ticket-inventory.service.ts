@@ -114,12 +114,20 @@ export class TicketInventoryService implements OnModuleInit, OnModuleDestroy {
     return this.update(inventoryId, customerId, holdId, 'cancel');
   }
 
-  beginPayment(inventoryId: string, customerId: string, holdId: string, grace = paymentGraceMilliseconds) {
-    return this.update(inventoryId, customerId, holdId, 'begin', String(grace));
+  beginPayment(inventoryId: string, customerId: string, holdId: string, grace = paymentGraceMilliseconds, intentId = '') {
+    return this.update(inventoryId, customerId, holdId, 'begin', String(grace), intentId);
   }
 
-  commit(inventoryId: string, customerId: string, holdId: string, paymentId: string) {
-    return this.update(inventoryId, customerId, holdId, 'commit', paymentId);
+  commit(inventoryId: string, customerId: string, holdId: string, paymentId: string, intentId = '') {
+    return this.update(inventoryId, customerId, holdId, 'commit', paymentId, intentId);
+  }
+
+  restorePayment(inventoryId: string, customerId: string, holdId: string, intentId: string) {
+    return this.update(inventoryId, customerId, holdId, 'restore', '', intentId);
+  }
+
+  refundPayment(inventoryId: string, customerId: string, holdId: string, paymentId: string, intentId: string) {
+    return this.update(inventoryId, customerId, holdId, 'refund', paymentId, intentId);
   }
 
   async expireDue(inventoryId: string, batchSize = 100): Promise<TicketHoldInterface[]> {
@@ -151,9 +159,9 @@ export class TicketInventoryService implements OnModuleInit, OnModuleDestroy {
     return keys;
   }
 
-  private async update(inventoryId: string, customerId: string, holdId: string, action: string, value = '') {
+  private async update(inventoryId: string, customerId: string, holdId: string, action: string, value = '', intentId = '') {
     const member = `${customerId}:${holdId}`;
-    const result = await this.run(updateHoldScript, this.keys(inventoryId, member), [member, customerId, holdId, action, value]);
+    const result = await this.run(updateHoldScript, this.keys(inventoryId, member), [member, customerId, holdId, action, value, intentId]);
     return this.parseHold(result);
   }
 

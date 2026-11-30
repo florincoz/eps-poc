@@ -15,6 +15,8 @@ Build a paid general-admission flow for one demo event, with a 500-ticket tier, 
 
 ## 2. Route mocked payments and issue tickets asynchronously
 
+The current proof of concept uses a durable PostgreSQL queue in `billing-api`. Provider settings live in `office-api`. The RabbitMQ relay below describes the planned broker-based handoff at higher throughput.
+
 - Use `apps/billing-api` for two mock adapters, a payment router, and reconciliation. Give each mock a stable idempotency key per checkout attempt, a persisted outcome independent of the inventory store, and a status lookup. Script deterministic success, business declines, rate limits, pre-charge failures, timeouts after charge, and duplicate or delayed callbacks.
 - Share per-processor circuit state across billing instances. Open when technical failures exceed 5% in a rolling 30-second window with at least 20 attempts. Route new attempts to the healthy processor, then allow one probe after a configurable cooldown. Exclude ordinary declines from the breaker. Reroute an in-flight checkout only once its original attempt is confirmed uncharged. Resolve uncertain outcomes through status lookup or callback using the original idempotency key. Retain the same hold and deadline during failover.
 - Commit the Redis hold and append a confirmed-payment message to a Redis Stream in the same Lua script. A relay publishes persistent messages to RabbitMQ and acknowledges stream entries after a broker confirmation. Use stable message and payment IDs, bounded retries, and a dead-letter queue. Reconcile mock processor receipts against Redis, queued work, and PostgreSQL so a lost Redis write or callback can be recovered. [RabbitMQ reliability guide](https://www.rabbitmq.com/docs/reliability)

@@ -42,6 +42,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             <ChartIcon /> Analytics
           </Link>
+          <Link to="/payment-providers" className={`shell__nav-item ${pathname === '/payment-providers' ? 'is-active' : ''}`}
+            aria-current={pathname === '/payment-providers' ? 'page' : undefined}>
+            <GridIcon /> Payment providers
+          </Link>
           <a className="shell__nav-item" href={customerAppUrl} target="_blank" rel="noreferrer">
             <ArrowUpRightIcon /> Guest site
           </a>

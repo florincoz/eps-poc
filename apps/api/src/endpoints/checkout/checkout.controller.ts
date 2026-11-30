@@ -1,13 +1,18 @@
 import type { SessionAccountInterface } from '@eps-nibiru/common';
-import { Body, Controller, Delete, Get, Header, Param, ParseUUIDPipe, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
 import { CurrentCustomer } from '../../common/authentication/current-account.decorators';
 import { CustomerAuthGuard } from '../../common/authentication/customer-auth.guard';
+import { CustomerTicketPaymentService } from './customer-ticket-payment/customer-ticket-payment.service';
 import { ReserveTicketHoldDto } from './dtos/reserve-ticket-hold.dto';
+import { StartTicketPaymentDto } from './dtos/start-ticket-payment.dto';
 import { TicketCheckoutService } from './ticket-checkout/ticket-checkout.service';
 
 @Controller('events/:eventId')
 export class CheckoutController {
-  constructor(private readonly checkout: TicketCheckoutService) {}
+  constructor(
+    private readonly checkout: TicketCheckoutService,
+    private readonly payments: CustomerTicketPaymentService,
+  ) {}
 
   @Get('ticket-tiers')
   @Header('Cache-Control', 'no-store')
@@ -45,6 +50,29 @@ export class CheckoutController {
     @CurrentCustomer() customer: SessionAccountInterface,
   ) {
     return this.checkout.get(eventId, customer.id, holdId);
+  }
+
+  @Post('ticket-holds/:holdId/payment')
+  @HttpCode(202)
+  @UseGuards(CustomerAuthGuard)
+  startPayment(
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Param('holdId', new ParseUUIDPipe({ version: '4' })) holdId: string,
+    @CurrentCustomer() customer: SessionAccountInterface,
+    @Body() input: StartTicketPaymentDto,
+  ) {
+    return this.payments.start(eventId, customer.id, holdId, input.requestId);
+  }
+
+  @Get('ticket-holds/:holdId/payment')
+  @Header('Cache-Control', 'no-store')
+  @UseGuards(CustomerAuthGuard)
+  payment(
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Param('holdId', new ParseUUIDPipe({ version: '4' })) holdId: string,
+    @CurrentCustomer() customer: SessionAccountInterface,
+  ) {
+    return this.payments.find(eventId, customer.id, holdId);
   }
 
   @Delete('ticket-holds/:holdId')

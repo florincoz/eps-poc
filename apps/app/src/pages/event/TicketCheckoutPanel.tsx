@@ -3,7 +3,10 @@ import { ApiError, describeError } from '../../api/api-client';
 import type { EventDetailsInterface } from '../../api/interfaces/event-details.interface';
 import type { PublicTicketTiersInterface } from '../../api/interfaces/public-ticket-tiers.interface';
 import type { TicketHoldInterface } from '../../api/interfaces/ticket-hold.interface';
-import { cancelTicketHold, getTicketHold, getTicketHoldWindow, getTicketTiers, reserveTickets } from '../../api/ticket-checkout-api';
+import type { TicketPaymentInterface } from '../../api/interfaces/ticket-payment.interface';
+import {
+  cancelTicketHold, getTicketHold, getTicketHoldWindow, getTicketPayment, getTicketTiers, reserveTickets, startTicketPayment,
+} from '../../api/ticket-checkout-api';
 import { Dialog } from '../../components/Dialog';
 import { useSession } from '../../session/SessionProvider';
 import { LikeControl } from './LikeControl';
@@ -63,6 +66,7 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
   const [catalog, setCatalog] = useState<PublicTicketTiersInterface | null>(null);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [cart, setCart] = useState<{ hold: TicketHoldInterface; deadline: number } | null>(null);
+  const [payment, setPayment] = useState<TicketPaymentInterface | null>(null);
   const [remaining, setRemaining] = useState(0);
   const [holdWindow, setHoldWindow] = useState<{ holdUntil: number; retryAt: number } | null>(null);
   const [retryRemaining, setRetryRemaining] = useState(0);
@@ -74,6 +78,9 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [initialRequest] = useState(() => readSavedRequest(storageKey));
   const request = useRef(initialRequest);
+  const paymentRequest = useRef<string | null>(null);
+  const paymentStatus = payment?.status;
+  const holdId = cart?.hold.id;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -92,16 +99,23 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
     if (!accessToken || !saved) return;
     const controller = new AbortController();
     setWorking(true);
-    getTicketHold(event.id, saved.id, accessToken, controller.signal).then((hold) => {
+    Promise.all([
+      getTicketHold(event.id, saved.id, accessToken, controller.signal).catch((failure: unknown) => {
+        if (failure instanceof ApiError && failure.status === 404) return null;
+        throw failure;
+      }),
+      getTicketPayment(event.id, saved.id, accessToken, controller.signal),
+    ]).then(([hold, savedPayment]) => {
       if (controller.signal.aborted) return;
-      if (hold.status === 'active' || hold.status === 'processing') {
+      setPayment(savedPayment);
+      if (hold && (hold.status === 'active' || hold.status === 'processing' || savedPayment?.status === 'processing')) {
         const deadline = Date.now() + hold.expiresAt - hold.serverTime;
         setCart({ hold, deadline });
         setRemaining(secondsRemaining(deadline));
-      } else {
+      } else if (savedPayment?.status !== 'paid' && savedPayment?.status !== 'processing') {
         request.current = null;
         saveRequest(storageKey, null);
-        if (hold.status === 'expired') setNotice('Your previous ticket hold expired.');
+        if (hold?.status === 'expired') setNotice('Your previous ticket hold expired.');
       }
     }).catch((failure: unknown) => {
       if (!controller.signal.aborted && !(failure instanceof ApiError && failure.status === 404)
@@ -109,6 +123,50 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
     }).finally(() => { if (!controller.signal.aborted) setWorking(false); });
     return () => controller.abort();
   }, [event.id, accessToken, storageKey, handleProtectedError]);
+
+  useEffect(() => {
+    const paidHoldId = holdId ?? request.current?.id;
+    if (paymentStatus !== 'processing' || !paidHoldId || !accessToken) return;
+    const controller = new AbortController();
+    let timer: number;
+    const schedule = () => { timer = window.setTimeout(() => void poll(), 650); };
+
+    async function poll() {
+      try {
+        const result = await getTicketPayment(event.id, paidHoldId!, accessToken!, controller.signal);
+        if (controller.signal.aborted) return;
+        if (!result || result.status === 'processing') {
+          if (result) setPayment(result);
+          schedule();
+          return;
+        }
+        if (result.status !== 'paid') {
+          const current = await getTicketHold(event.id, paidHoldId!, accessToken!, controller.signal).catch((failure: unknown) => {
+            if (failure instanceof ApiError && failure.status === 404) return null;
+            throw failure;
+          });
+          if (controller.signal.aborted) return;
+          if (current?.status === 'active') {
+            const deadline = Date.now() + current.expiresAt - current.serverTime;
+            setCart({ hold: current, deadline });
+            setRemaining(secondsRemaining(deadline));
+          } else {
+            request.current = null;
+            saveRequest(storageKey, null);
+            setCart(null);
+            setRefresh((value) => value + 1);
+          }
+        }
+        paymentRequest.current = null;
+        setPayment(result);
+      } catch (failure) {
+        if (!controller.signal.aborted && !handleProtectedError(failure)) schedule();
+      }
+    }
+
+    schedule();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [event.id, holdId, accessToken, paymentStatus, handleProtectedError, storageKey]);
 
   useEffect(() => {
     if (!accessToken) return;
@@ -143,7 +201,7 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
           setRefresh((current) => current + 1);
         }
       }
-      if (!cart) return;
+      if (!cart || paymentStatus === 'processing' || paymentStatus === 'paid') return;
       const seconds = secondsRemaining(cart.deadline);
       setRemaining(seconds);
       if (seconds === 0) {
@@ -156,7 +214,7 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
       }
     }, 250);
     return () => window.clearInterval(timer);
-  }, [cart, holdWindow, storageKey]);
+  }, [cart, holdWindow, paymentStatus, storageKey]);
 
   async function reserve(event_: FormEvent<HTMLFormElement>) {
     event_.preventDefault();
@@ -176,6 +234,8 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
     setWorking(true);
     setError(null);
     setNotice(null);
+    setPayment(null);
+    paymentRequest.current = null;
     try {
       const hold = await reserveTickets(event.id, pending.id, accessToken, items);
       if (hold.status === 'active' || hold.status === 'processing') {
@@ -201,6 +261,23 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
     }
   }
 
+  async function pay() {
+    if (!cart || !accessToken || working) return;
+    const requestId = paymentRequest.current ?? crypto.randomUUID();
+    paymentRequest.current = requestId;
+    setWorking(true);
+    setError(null);
+    try {
+      const result = await startTicketPayment(event.id, cart.hold.id, accessToken, requestId);
+      if (result.status !== 'processing') paymentRequest.current = null;
+      setPayment(result);
+    } catch (failure) {
+      if (!handleProtectedError(failure)) setError(describeError(failure));
+    } finally {
+      setWorking(false);
+    }
+  }
+
   async function release() {
     if (!cart || !accessToken) return;
     setIsConfirmingRelease(false);
@@ -211,6 +288,7 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
       request.current = null;
       saveRequest(storageKey, null);
       setCart(null);
+      setPayment(null);
       setNotice(hold.status === 'expired' ? 'Your ticket hold expired.' : 'Your ticket hold was released.');
       setRefresh((current) => current + 1);
     } catch (failure) {
@@ -231,7 +309,26 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
       <h2 className="rsvp-card__title">Tickets</h2>
       {notice && <p className="muted" role="status">{notice}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      {cart ? (
+      {payment?.message && <p className="form-error" role="alert">{payment.message}</p>}
+      {payment?.status === 'paid' ? (
+        <div className="ticket-checkout__cart" role="status">
+          <strong>Mock payment complete</strong>
+          <p>{payment.ticketIds.length} {payment.ticketIds.length === 1 ? 'ticket confirmed' : 'tickets confirmed'}{payment.provider ? ` with ${payment.provider}` : ''}.</p>
+          <p className="muted">Order reference {payment.id.slice(0, 8).toUpperCase()}</p>
+          <button type="button" className="button button--ghost" onClick={() => {
+            request.current = null;
+            saveRequest(storageKey, null);
+            setCart(null);
+            setPayment(null);
+            setRefresh((value) => value + 1);
+          }}>Hold more tickets</button>
+        </div>
+      ) : payment?.status === 'processing' ? (
+        <div className="ticket-checkout__cart" role="status">
+          <strong>{payment.verifying ? 'Verifying mock payment' : 'Processing mock payment'}</strong>
+          <p>{payment.provider ? `Waiting for ${payment.provider}.` : 'Preparing your mock payment.'} Your tickets are held while we check.</p>
+        </div>
+      ) : cart ? (
         <div className="ticket-checkout__cart">
           <strong>{isProcessing ? 'Payment processing' : 'Tickets held for you'}</strong>
           <p>
@@ -246,14 +343,14 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
           {cart.hold.status === 'active' && (
             <>
               <div className="ticket-checkout__actions">
-                <button type="button" className="button button--primary" aria-describedby="ticket-payment-status" disabled>
-                  Pay
+                <button type="button" className="button button--primary" disabled={working} onClick={() => void pay()}>
+                  {working ? 'Please wait…' : 'Pay'}
                 </button>
                 <button type="button" className="button button--ghost" disabled={working} onClick={() => setIsConfirmingRelease(true)}>
                   Release tickets
                 </button>
               </div>
-              <p className="muted" id="ticket-payment-status">Payment is coming soon.</p>
+              <p className="muted">Simulated payment.</p>
               {isConfirmingRelease && (
                 <Dialog label="Release these tickets?" className="ticket-release-dialog" onClose={() => setIsConfirmingRelease(false)}>
                   <h2 className="rsvp-card__title">Release these tickets?</h2>

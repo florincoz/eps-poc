@@ -213,7 +213,7 @@ The migration grants these permissions to `office-admin`. An authorized importer
 
 Start PostgreSQL and Redis with `docker compose up -d --wait postgres redis` and run `npm run migration:run`. In the organizer dashboard, open an event and add tiers under **Paid tickets**. Set a capacity, a price in minor units, and a sale window in the event's time zone. Save the tiers, publish the event through office review, and select **Enable paid sales**. Enabling sales seeds Redis and locks the tier settings. Each paid event uses one currency and has a separate allocation from the RSVP guest list.
 
-The guest event page shows ticket availability and lets signed-in customers hold or release tickets. The first hold starts a 10-minute window per account and event. New carts share that deadline, including after a release. When the window ends, the account waits two minutes before starting another. An expiry worker restores stock, and Redis tracks the default limit of four tickets per account across active holds and committed stock. Set `TICKETING_ACCOUNT_LIMIT` to change that limit. The current checkout ends at the hold. Payment confirmation and ticket issuance are the next milestone.
+The guest event page shows ticket availability and lets signed-in customers hold or release tickets. The first hold starts a 10-minute window per account and event. New carts share that deadline, including after a release. When the window ends, the account waits two minutes before starting another. An expiry worker restores stock, and Redis tracks the default limit of four tickets per account across active holds and committed stock. Set `TICKETING_ACCOUNT_LIMIT` to change that limit. **Pay** runs a mocked payment through the billing service and returns a confirmation when tickets are issued.
 
 See the [ticket hold and cooldown rules](docs/ticket-hold-policy.md) for what guests see and how the API enforces the deadlines.
 
@@ -226,10 +226,20 @@ See the [ticket hold and cooldown rules](docs/ticket-hold-policy.md) for what gu
 | Customer | `GET /events/:eventId/ticket-hold-window` | Read the signed-in customer's hold deadline and earliest retry time. |
 | Customer | `PUT /events/:eventId/ticket-holds/:holdId` | Reserve with a client-generated UUID v4 and `items` containing `tierId` and `quantity`. Reuse the same ID and items on retry. |
 | Customer | `GET` or `DELETE /events/:eventId/ticket-holds/:holdId` | Read or release a hold owned by the signed-in customer. |
+| Customer | `POST /events/:eventId/ticket-holds/:holdId/payment` | Start a mock payment with a client-generated UUID v4 in `requestId`. Reuse it for retries of the same request. |
+| Customer | `GET /events/:eventId/ticket-holds/:holdId/payment` | Poll the signed-in guest's latest payment status and receipt for the hold. |
 
 When running the APIs on the host, `REDIS_URL` overrides the default loopback connection configured by `REDIS_PORT`. Missing or inconsistent live inventory pauses paid checkout with `503`. Keep the persistent Redis volume when restarting the stack. A lost inventory requires reconciliation before sales resume.
 
 Run `npm run test:ticketing` with a disposable migrated PostgreSQL database named `eps_ticketing_verify` and `REDIS_URL` pointing to a disposable Redis instance. The suite exercises both HTTP APIs and drives 100,000 attempts through the Redis inventory service with up to 500 requests in flight.
+
+## Mock payment routing
+
+Run the billing API alongside the customer and office APIs after applying the database migrations. In Office, open **Payment providers** to set each provider's simulated response, response delay, failure threshold, sample window, minimum outcomes, cooldown, and after-capture verification delay. The office API exposes `GET /billing/payment-providers` and `PUT /billing/payment-providers/:code` to accounts with `billing.providers.manage`. The migration grants this permission to `office-admin`. **Analytics → Payment providers** and `GET /analytics/payment-providers` show the live samples, last 24 hours of outcomes, failure breakdown, backup attempts, and recent circuit transitions.
+
+Processor A is primary and B is the backup. A confirmed pre-charge technical failure falls back to the next healthy provider on the same hold. A timeout after capture is verified against the original mock receipt after the configured delay. Ordinary declines leave the hold available until its original deadline. By default a provider with more than 5% technical failures among at least 20 eligible outcomes in the previous 30 seconds stops receiving traffic for 30 seconds, then gets a single probe. To demonstrate failover, set A to **Unavailable** and keep B **Healthy**, then click **Pay** on an active hold.
+
+The billing worker processes a durable PostgreSQL queue. On a confirmed mock capture it commits the Redis hold, issues one ticket per admission, and writes the existing revenue ledger. Guest status polling uses real backend responses and uses no payment credentials.
 
 ## OpenAI
 

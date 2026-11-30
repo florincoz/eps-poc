@@ -1,5 +1,21 @@
 /* Brand */
 
+.payment-provider-panel,
+.payment-provider-form {
+  display: grid;
+  gap: 14px;
+}
+
+.payment-provider-form .button {
+  justify-self: start;
+}
+
+.payment-provider-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .brand-mark {
   display: inline-flex;
   align-items: center;

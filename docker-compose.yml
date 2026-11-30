@@ -120,6 +120,14 @@ services:
     build:
       context: .
       dockerfile: apps/billing-api/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *database-environment
+      REDIS_URL: redis://redis:6379
     ports:
       - "127.0.0.1:3003:3003"
 

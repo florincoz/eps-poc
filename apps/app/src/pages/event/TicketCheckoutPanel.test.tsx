@@ -2,14 +2,18 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/api-client';
 import type { TicketHoldInterface } from '../../api/interfaces/ticket-hold.interface';
-import { cancelTicketHold, getTicketHold, getTicketHoldWindow, getTicketTiers, reserveTickets } from '../../api/ticket-checkout-api';
+import type { TicketPaymentInterface } from '../../api/interfaces/ticket-payment.interface';
+import {
+  cancelTicketHold, getTicketHold, getTicketHoldWindow, getTicketPayment, getTicketTiers, reserveTickets, startTicketPayment,
+} from '../../api/ticket-checkout-api';
 import { useSession } from '../../session/SessionProvider';
 import { daysFromNow, upcomingEventDetails } from '../../test-support/event-fixture';
 import { sessionStub, signedInSession } from '../../test-support/session-stub';
 import { TicketCheckoutPanel } from './TicketCheckoutPanel';
 
 vi.mock('../../api/ticket-checkout-api', () => ({
-  cancelTicketHold: vi.fn(), getTicketHold: vi.fn(), getTicketHoldWindow: vi.fn(), getTicketTiers: vi.fn(), reserveTickets: vi.fn(),
+  cancelTicketHold: vi.fn(), getTicketHold: vi.fn(), getTicketHoldWindow: vi.fn(), getTicketPayment: vi.fn(),
+  getTicketTiers: vi.fn(), reserveTickets: vi.fn(), startTicketPayment: vi.fn(),
 }));
 vi.mock('../../session/SessionProvider', () => ({ useSession: vi.fn() }));
 
@@ -29,6 +33,7 @@ it('retries with the same hold ID, restores the countdown, and releases only aft
   }] });
   vi.mocked(reserveTickets).mockRejectedValueOnce(new ApiError(0, 'Connection lost')).mockResolvedValueOnce(hold);
   vi.mocked(getTicketHold).mockResolvedValue({ ...hold, serverTime: now + 90_000 });
+  vi.mocked(getTicketPayment).mockResolvedValue(null);
   vi.mocked(getTicketHoldWindow).mockResolvedValue({ holdUntil: null, retryAt: null, serverTime: now });
   vi.mocked(cancelTicketHold).mockResolvedValue({ ...hold, status: 'canceled' });
 
@@ -41,7 +46,7 @@ it('retries with the same hold ID, restores the countdown, and releases only aft
   const timer = await screen.findByRole('timer');
   expect(timer.textContent).toBe('10:00');
   expect(timer.parentElement?.textContent).toBe('You have 10:00 to make the payment.');
-  expect((screen.getByRole('button', { name: 'Pay' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Pay' }).disabled).toBe(false);
   expect(reserveTickets).toHaveBeenCalledTimes(2);
   expect(vi.mocked(reserveTickets).mock.calls[0]).toEqual(vi.mocked(reserveTickets).mock.calls[1]);
 
@@ -62,6 +67,45 @@ it('retries with the same hold ID, restores the countdown, and releases only aft
   expect(cancelTicketHold).toHaveBeenCalledTimes(1);
   expect(cancelTicketHold).toHaveBeenCalledWith('event-1', hold.id, 'test-token');
   expect(sessionStorage.getItem('eps:ticket-hold:event-1:customer-1')).toBeNull();
+});
+
+it('starts one payment and follows the backend to the backup provider receipt', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(useSession).mockReturnValue(sessionStub({ session: signedInSession }));
+    const now = Date.now();
+    const holdId = 'cbee8142-9d0c-4c72-ab5e-ed7a986a9961';
+    sessionStorage.setItem('eps:ticket-hold:event-1:customer-1', JSON.stringify({ id: holdId, selection: '' }));
+    vi.mocked(getTicketHold).mockResolvedValue({
+      id: holdId, status: 'active', currency: 'RON', totalMinor: 5_000,
+      items: [{ tierId: 'early', quantity: 1, name: 'Early Bird', priceMinor: 5_000 }],
+      expiresAt: now + 600_000, serverTime: now,
+    });
+    vi.mocked(getTicketHoldWindow).mockResolvedValue({ holdUntil: now + 600_000, retryAt: now + 720_000, serverTime: now });
+    vi.mocked(getTicketTiers).mockResolvedValue({ accountLimit: 4, tiers: [] });
+    const payment: TicketPaymentInterface = {
+      id: 'bb2bb005-e228-4e8f-aad9-2bf8147f81bd', status: 'processing', message: null,
+      verifying: false, provider: 'Processor A', ticketIds: [],
+    };
+    vi.mocked(startTicketPayment).mockResolvedValue(payment);
+    vi.mocked(getTicketPayment).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...payment, provider: 'Processor B' })
+      .mockResolvedValueOnce({ ...payment, status: 'paid', provider: 'Processor B', ticketIds: ['ticket-1'] });
+
+    await act(async () => { render(<TicketCheckoutPanel event={upcomingEventDetails()} onLikeChanged={vi.fn()} />); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pay' })); });
+    expect(screen.getByText('Processing mock payment')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Release tickets' })).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(650));
+    expect(screen.getByText(/Waiting for Processor B/)).toBeTruthy();
+    await act(async () => vi.advanceTimersByTimeAsync(650));
+    expect(screen.getByText('Mock payment complete')).toBeTruthy();
+    expect(screen.getByText('1 ticket confirmed with Processor B.')).toBeTruthy();
+    expect(startTicketPayment).toHaveBeenCalledExactlyOnceWith('event-1', holdId, 'test-token', expect.any(String));
+  } finally {
+    sessionStorage.clear();
+    vi.useRealTimers();
+  }
 });
 
 it('restores a cooldown from the server and enables holding again when the countdown ends', async () => {

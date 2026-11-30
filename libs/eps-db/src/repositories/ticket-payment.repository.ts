@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 import { TicketPaymentError } from '../errors/ticket-payment.error';
 import type { TicketPaymentInputInterface } from '../interfaces/ticket-payment-input.interface';
 import type { TicketPaymentInterface } from '../interfaces/ticket-payment.interface';
@@ -20,8 +20,8 @@ const refundColumns = `
 export class TicketPaymentRepository {
   constructor(private readonly database: DataSource) {}
 
-  recordPayment(input: TicketPaymentInputInterface): Promise<TicketPaymentInterface | null> {
-    return this.database.transaction(async (manager) => {
+  recordPayment(input: TicketPaymentInputInterface, transaction?: EntityManager): Promise<TicketPaymentInterface | null> {
+    const record = async (manager: EntityManager) => {
       const { eventId, source, externalPaymentId, currency, ticketCount, amountMinor, paidAt } = input;
       const [event]: { merchantId: string }[] = await manager.query(`
         SELECT merchant_id AS "merchantId" FROM events
@@ -68,11 +68,12 @@ export class TicketPaymentRepository {
         throw new TicketPaymentError('This payment reference was already recorded with different details');
       }
       return existing;
-    });
+    };
+    return transaction ? record(transaction) : this.database.transaction(record);
   }
 
-  recordRefund(paymentId: string, input: TicketRefundInputInterface): Promise<TicketRefundInterface | null> {
-    return this.database.transaction(async (manager) => {
+  recordRefund(paymentId: string, input: TicketRefundInputInterface, transaction?: EntityManager): Promise<TicketRefundInterface | null> {
+    const record = async (manager: EntityManager) => {
       const [payment]: TicketPaymentInterface[] = await manager.query(`
         SELECT ${paymentColumns} FROM event_ticket_payments WHERE id = $1 FOR UPDATE
       `, [paymentId]);
@@ -110,6 +111,7 @@ export class TicketPaymentRepository {
         VALUES ($1, $2, $3, $4, $5) RETURNING ${refundColumns}
       `, [paymentId, externalRefundId, refundedTickets, amountMinor, refundedAt]);
       return refund;
-    });
+    };
+    return transaction ? record(transaction) : this.database.transaction(record);
   }
 }

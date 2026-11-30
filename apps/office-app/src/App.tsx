@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { AppShell } from './components/AppShell';
 import { EmptyState } from './components/StateViews';
 import { EventReviewPage } from './pages/event-review/EventReviewPage';
+import { PaymentProvidersPage } from './pages/payment-providers/PaymentProvidersPage';
 import { QueuePage } from './pages/queue/QueuePage';
 import { Link, useLocationPath } from './router/router';
 import { AuthScreen } from './session/AuthScreen';
@@ -30,6 +31,9 @@ function CurrentPage() {
         <AnalyticsPage />
       </Suspense>
     );
+  }
+  if (pathname === '/payment-providers') {
+    return <PaymentProvidersPage />;
   }
   const analyticsMatch = /^\/events\/([^/]+)\/analytics$/.exec(pathname);
   if (analyticsMatch) {

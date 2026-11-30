@@ -297,3 +297,166 @@ test('100,000 contenders for a 500-ticket tier', async (context) => {
   await Promise.all(winners.slice(0, 10).map(({ customerId, holdId }) => inventory.cancel(id, customerId, holdId)));
   assert.deepEqual(await inventory.availability(id, [tier.id]), [10]);
 });
+
+test('office-configured payments fail over, probe recovery, and issue tickets once', { timeout: 60_000 }, async (context) => {
+  assert.equal(process.env.SQL_DATABASE_DATABASE, 'eps_ticketing_verify', 'Use a disposable migrated ticketing database');
+  for (const secret of ['API_SESSION_SECRET', 'DASHBOARD_SESSION_SECRET', 'OFFICE_SESSION_SECRET']) {
+    process.env[secret] = randomBytes(32).toString('base64');
+  }
+  await startInventory(context);
+  const database = new Pool({
+    host: process.env.SQL_DATABASE_HOST ?? '127.0.0.1', port: Number(process.env.SQL_DATABASE_PORT ?? 5432),
+    database: process.env.SQL_DATABASE_DATABASE, user: process.env.SQL_DATABASE_USERNAME ?? 'eps',
+    password: process.env.SQL_DATABASE_PASSWORD ?? 'eps_dev',
+  });
+  context.after(() => database.end());
+  const dashboard = await startApi('dashboard-api', context);
+  const customer = await startApi('api', context);
+  const office = await startApi('office-api', context);
+  await startApi('billing-api', context);
+  const { issueBearerSession } = require('../dist/apps/api/libs/common/src/authentication/bearer-session.utils.js');
+  const officeTokenFor = (id) => issueBearerSession({ id, sessionVersion: 1 }, {
+    issuer: 'eps-office-api', audience: 'office', secretVariable: 'OFFICE_SESSION_SECRET', expiresIn: 300,
+  }).accessToken;
+  const { rows: [{ id: adminId }] } = await database.query(`
+    WITH admin AS (INSERT INTO users (email, display_name, password_hash) VALUES ($1, 'Payments test', 'unused') RETURNING id)
+    INSERT INTO user_roles (user_id, role_id)
+    SELECT admin.id, roles.id FROM admin CROSS JOIN roles WHERE roles.code = 'office-admin' RETURNING user_id AS id
+  `, [`${randomUUID()}@example.invalid`]);
+  const { rows: [{ id: staffId }] } = await database.query(`
+    INSERT INTO users (email, display_name, password_hash) VALUES ($1, 'Unprivileged staff', 'unused') RETURNING id
+  `, [`${randomUUID()}@example.invalid`]);
+  const settingsPath = '/billing/payment-providers';
+  await office(settingsPath, 401);
+  await office(settingsPath, 403, { token: officeTokenFor(staffId) });
+  const listProviders = () => office(settingsPath, 200, { token: officeTokenFor(adminId) });
+  const setProvider = (code, mode, latencyMs = 100, enabled = true) => office(`${settingsPath}/${code}`, 200, {
+    method: 'PUT', token: officeTokenFor(adminId), body: { enabled, mode, latencyMs },
+  });
+  const primary = () => listProviders().then(([provider]) => provider);
+  await database.query(`
+    UPDATE payment_providers SET open_until = NULL, probe_id = NULL, probe_until = NULL, sample_since = clock_timestamp()
+  `);
+  await setProvider('processor-a', 'healthy');
+  await setProvider('processor-b', 'healthy');
+
+  const merchant = await dashboard('/auth/register', 201, {
+    method: 'POST', body: { email: `${randomUUID()}@example.invalid`, password: 'ticketing-test-password', displayName: 'Payments organizer' },
+  });
+  const { rows: [{ id: eventId }] } = await database.query(`
+    INSERT INTO events (merchant_id, name, starts_at, status)
+    VALUES ($1, 'Mock checkout test', NOW() + INTERVAL '1 day', 'published') RETURNING id
+  `, [merchant.profile.id]);
+  const eventPath = `/events/${eventId}`;
+  const { id: unusedId, ...tier } = makeTier('General admission', 50);
+  const result = await dashboard(`${eventPath}/ticketing/tiers`, 200, {
+    method: 'PUT', token: merchant.accessToken, body: { tiers: [tier] },
+  });
+  await dashboard(`${eventPath}/ticketing/open`, 200, { method: 'POST', token: merchant.accessToken });
+  const tierId = result.tiers[0].id;
+
+  async function prepare() {
+    const { rows: [{ id }] } = await database.query(`
+      INSERT INTO customers (email, display_name, password_hash) VALUES ($1, 'Demo payer', 'unused') RETURNING id
+    `, [`${randomUUID()}@example.invalid`]);
+    const { accessToken: token } = issueBearerSession({ id, sessionVersion: 1 }, {
+      issuer: 'eps-api', audience: 'customer', secretVariable: 'API_SESSION_SECRET', expiresIn: 300,
+    });
+    const holdPath = `${eventPath}/ticket-holds/${randomUUID()}`;
+    const hold = await customer(holdPath, 200, { method: 'PUT', token, body: { items: [{ tierId, quantity: 1 }] } });
+    return { token, holdPath, hold };
+  }
+
+  const begin = (shopper, requestId = randomUUID()) => customer(`${shopper.holdPath}/payment`, 202, {
+    token: shopper.token, method: 'POST', body: { requestId },
+  });
+  async function finish(shopper) {
+    let payment;
+    await eventually(async () => {
+      payment = await customer(`${shopper.holdPath}/payment`, 200, { token: shopper.token });
+      return payment && payment.status !== 'processing';
+    });
+    return payment;
+  }
+  async function pay() {
+    const shopper = await prepare();
+    await begin(shopper);
+    return finish(shopper);
+  }
+
+  const stable = await Promise.all(Array.from({ length: 18 }, pay));
+  assert.ok(stable.every((payment) => payment.status === 'paid' && payment.provider === 'Processor A'));
+  await setProvider('processor-a', 'unavailable');
+  const shopper = await prepare();
+  const requestId = randomUUID();
+  const starts = await Promise.all([begin(shopper, requestId), begin(shopper, requestId), begin(shopper)]);
+  assert.equal(new Set(starts.map(({ id }) => id)).size, 1);
+  await customer(shopper.holdPath, 409, { method: 'DELETE', token: shopper.token });
+  const fallback = await finish(shopper);
+  assert.equal(fallback.provider, 'Processor B');
+  assert.equal(fallback.ticketIds.length, 1);
+  assert.deepEqual((await begin(shopper, requestId)).ticketIds, fallback.ticketIds);
+  const hold = await customer(shopper.holdPath, 200, { token: shopper.token });
+  assert.equal(hold.status, 'committed');
+  assert.equal(hold.expiresAt, shopper.hold.expiresAt + 120_000);
+
+  await setProvider('processor-a', 'healthy');
+  assert.equal((await pay()).provider, 'Processor A');
+  assert.equal((await primary()).circuit, 'closed', 'Exactly one technical failure in 20 outcomes is 5%');
+  await setProvider('processor-a', 'rate_limited');
+  assert.equal((await pay()).provider, 'Processor B');
+  assert.equal((await primary()).circuit, 'open');
+  await setProvider('processor-a', 'healthy', 750);
+  assert.equal((await pay()).provider, 'Processor B');
+  await database.query(`UPDATE payment_providers SET open_until = clock_timestamp() - INTERVAL '1 second' WHERE code = 'processor-a'`);
+  const probes = await Promise.all([pay(), pay()]);
+  assert.deepEqual(probes.map(({ provider }) => provider).sort(), ['Processor A', 'Processor B']);
+  assert.equal((await primary()).circuit, 'closed');
+
+  await setProvider('processor-a', 'timeout_after_charge');
+  const recovered = await pay();
+  assert.equal(recovered.provider, 'Processor A');
+  assert.equal(recovered.status, 'paid');
+  const { rows: [attempts] } = await database.query(`
+    SELECT count(*)::integer AS count FROM checkout_payment_attempts WHERE checkout_id = $1 AND captured_at IS NOT NULL
+  `, [recovered.id]);
+  assert.equal(attempts.count, 1);
+
+  await setProvider('processor-a', 'decline');
+  const declinedShopper = await prepare();
+  await begin(declinedShopper);
+  assert.equal((await finish(declinedShopper)).status, 'failed');
+  const restored = await customer(declinedShopper.holdPath, 200, { token: declinedShopper.token });
+  assert.equal(restored.status, 'active');
+  assert.equal(restored.expiresAt, declinedShopper.hold.expiresAt);
+  await setProvider('processor-a', 'healthy');
+  await begin(declinedShopper);
+  assert.equal((await finish(declinedShopper)).status, 'paid');
+
+  await database.query('UPDATE event_ticket_tiers SET issued_quantity = capacity WHERE id = $1', [tierId]);
+  const refunded = await pay();
+  assert.equal(refunded.status, 'refunded');
+  assert.deepEqual(refunded.ticketIds, []);
+  const { rows: [ledger] } = await database.query(`
+    SELECT count(*)::integer AS payments, count(refund.id)::integer AS refunds
+    FROM event_ticket_payments AS payment LEFT JOIN event_ticket_refunds AS refund ON refund.payment_id = payment.id
+    WHERE payment.event_id = $1
+  `, [eventId]);
+  assert.deepEqual(ledger, { payments: 27, refunds: 1 });
+  const analytics = await office('/analytics/payment-providers', 200, { token: officeTokenFor(adminId) });
+  assert.ok(analytics.reroutes >= 2);
+  assert.ok(analytics.failures.some((failure) => failure.providerCode === 'processor-a' && failure.mode === 'timeout_after_charge'));
+  assert.ok(['opened', 'probe_started', 'closed'].every((action) => analytics.circuitEvents.some((event) => event.action === action)));
+
+  const edited = await office(`${settingsPath}/processor-a`, 200, {
+    method: 'PUT', token: officeTokenFor(adminId), body: {
+      enabled: true, mode: 'unavailable', latencyMs: 100, failureThresholdPercent: 40,
+      failureWindowSeconds: 10, minimumOutcomes: 1, cooldownSeconds: 6, verificationDelayMs: 250,
+    },
+  });
+  assert.equal(edited.verificationDelayMs, 250);
+  assert.equal((await primary()).minimumOutcomes, 1);
+  await database.query(`UPDATE payment_providers SET sample_since = clock_timestamp() WHERE code = 'processor-a'`);
+  assert.equal((await pay()).provider, 'Processor B');
+  assert.equal((await primary()).circuit, 'open');
+});

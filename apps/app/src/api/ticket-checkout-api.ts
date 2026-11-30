@@ -2,6 +2,7 @@ import { requestJson } from './api-client';
 import type { PublicTicketTiersInterface } from './interfaces/public-ticket-tiers.interface';
 import type { TicketHoldWindowInterface } from './interfaces/ticket-hold-window.interface';
 import type { TicketHoldInterface } from './interfaces/ticket-hold.interface';
+import type { TicketPaymentInterface } from './interfaces/ticket-payment.interface';
 
 export function getTicketTiers(eventId: string, signal?: AbortSignal) {
   return requestJson<PublicTicketTiersInterface>(`/events/${eventId}/ticket-tiers`, { signal });
@@ -28,4 +29,16 @@ export function reserveTickets(
 
 export function cancelTicketHold(eventId: string, holdId: string, accessToken: string) {
   return requestJson<TicketHoldInterface>(`/events/${eventId}/ticket-holds/${holdId}`, { method: 'DELETE', accessToken });
+}
+
+export function startTicketPayment(eventId: string, holdId: string, accessToken: string, requestId: string) {
+  return requestJson<TicketPaymentInterface>(`/events/${eventId}/ticket-holds/${holdId}/payment`, {
+    method: 'POST', accessToken, body: { requestId },
+  });
+}
+
+export async function getTicketPayment(eventId: string, holdId: string, accessToken: string, signal?: AbortSignal) {
+  return await requestJson<TicketPaymentInterface | null>(`/events/${eventId}/ticket-holds/${holdId}/payment`, {
+    accessToken, signal,
+  }) ?? null;
 }

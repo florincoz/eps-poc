@@ -4,7 +4,7 @@ A hold reserves stock while a guest checks out. The first successful hold starts
 
 ## What guests see
 
-- After placing a hold, guests see their tickets, total, and time remaining. The demo shows a disabled **Pay** button. Confirming **Release tickets** returns that cart's stock to sale.
+- After placing a hold, guests see their tickets, total, and time remaining. **Pay** starts a simulated payment from that hold, and a successful result confirms the tickets. Confirming **Release tickets** returns that cart's stock to sale.
 - Guests can release a cart and make another during the same window. The replacement cart uses the original deadline. Creating a cart or refreshing the page leaves that deadline in place.
 - When the window ends, the account enters a **two-minute cooldown**. The guest sees a countdown to the next hold, even after refreshing the page. Other accounts can claim the stock as soon as it is released by cancellation or expiry.
 
