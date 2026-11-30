@@ -566,6 +566,40 @@
   color: #ffbcbc;
 }
 
+.ticket-checkout__cart,
+.ticket-checkout__tier > span {
+  display: grid;
+  gap: 8px;
+}
+
+.ticket-checkout__tier {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px;
+  align-items: center;
+  gap: 10px;
+}
+
+.ticket-checkout__cart ul {
+  padding-inline-start: 20px;
+}
+
+.ticket-checkout__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ticket-release-dialog {
+  display: grid;
+  gap: 12px;
+  width: min(440px, 100%);
+  padding: 24px;
+}
+
+.ticket-release-dialog .rsvp-card__title {
+  margin-right: 36px;
+}
+
 @media (max-width: 960px) {
   .event-hero__grid,
   .event-body {

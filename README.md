@@ -209,6 +209,28 @@ The office event review page lets authorized staff set a fee for the event or it
 
 The migration grants these permissions to `office-admin`. An authorized importer or office user submits completed sales and refunds from an external ticketing source. Use the upstream payment and refund IDs on retries. An identical retry returns the original record. A reused reference with different data, or refunds exceeding the payment amount or ticket count, returns `409`. Dates are ISO timestamps with a UTC offset. Send monetary amounts as integer minor units and use an uppercase three-letter currency code.
 
+## Paid ticket inventory
+
+Start PostgreSQL and Redis with `docker compose up -d --wait postgres redis` and run `npm run migration:run`. In the organizer dashboard, open an event and add tiers under **Paid tickets**. Set a capacity, a price in minor units, and a sale window in the event's time zone. Save the tiers, publish the event through office review, and select **Enable paid sales**. Enabling sales seeds Redis and locks the tier settings. Each paid event uses one currency and has a separate allocation from the RSVP guest list.
+
+The guest event page shows ticket availability and lets signed-in customers hold or release tickets. The first hold starts a 10-minute window per account and event. New carts share that deadline, including after a release. When the window ends, the account waits two minutes before starting another. An expiry worker restores stock, and Redis tracks the default limit of four tickets per account across active holds and committed stock. Set `TICKETING_ACCOUNT_LIMIT` to change that limit. The current checkout ends at the hold. Payment confirmation and ticket issuance are the next milestone.
+
+See the [ticket hold and cooldown rules](docs/ticket-hold-policy.md) for what guests see and how the API enforces the deadlines.
+
+| API | Route | Use |
+| --- | --- | --- |
+| Organizer | `GET /events/:eventId/ticketing` | Read a setup owned by the organizer. |
+| Organizer | `PUT /events/:eventId/ticketing/tiers` | Replace draft tiers with a `tiers` array before enabling sales. |
+| Organizer | `POST /events/:eventId/ticketing/open` | Enable sales for a published event. Safe to retry. |
+| Customer | `GET /events/:eventId/ticket-tiers` | Read public tiers, live availability, and the account limit. |
+| Customer | `GET /events/:eventId/ticket-hold-window` | Read the signed-in customer's hold deadline and earliest retry time. |
+| Customer | `PUT /events/:eventId/ticket-holds/:holdId` | Reserve with a client-generated UUID v4 and `items` containing `tierId` and `quantity`. Reuse the same ID and items on retry. |
+| Customer | `GET` or `DELETE /events/:eventId/ticket-holds/:holdId` | Read or release a hold owned by the signed-in customer. |
+
+When running the APIs on the host, `REDIS_URL` overrides the default loopback connection configured by `REDIS_PORT`. Missing or inconsistent live inventory pauses paid checkout with `503`. Keep the persistent Redis volume when restarting the stack. A lost inventory requires reconciliation before sales resume.
+
+Run `npm run test:ticketing` with a disposable migrated PostgreSQL database named `eps_ticketing_verify` and `REDIS_URL` pointing to a disposable Redis instance. The suite exercises both HTTP APIs and drives 100,000 attempts through the Redis inventory service with up to 500 requests in flight.
+
 ## OpenAI
 
 Copy `.env.example` to `.env` and set `OPENAI_API_KEY` to make OpenAI requests. The local development commands and Docker Compose load these settings for the customer, merchant, and office APIs. Set `OPENAI_INFERENCE_MODEL` or `OPENAI_EMBEDDING_MODEL` to override the defaults in the example file.
@@ -217,6 +239,10 @@ Import `OpenAiModule` from `@eps-nibiru/openai` into the Nest module that needs 
 
 ## Docker
 
-After applying the database migrations, run `docker compose up --build` from the repository root to build and start all seven apps. Compose publishes the ports in the table on `127.0.0.1`. Use `docker compose down` to stop the stack. The PostgreSQL volume persists between runs.
+After applying the database migrations, run `docker compose up --build` from the repository root to build and start all seven apps. Compose publishes the ports in the table on `127.0.0.1`. Use `docker compose down` to stop the stack. The PostgreSQL and Redis volumes persist between runs.
+
+Start Redis on its own with `docker compose up -d --wait redis` and check it with `docker compose exec -T redis redis-cli ping`. Redis is available at `redis:6379` inside Compose and `127.0.0.1:6379` from the host by default. Set `REDIS_PORT` in `.env` to change the host port.
+
+See the [paid ticketing implementation plan](docs/ticketing-implementation-plan.md) for checkout, mocked payments, resale, and offline check-in.
 
 See [AGENTS.md](AGENTS.md) for code organization conventions.

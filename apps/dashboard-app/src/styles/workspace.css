@@ -801,6 +801,35 @@
   gap: 14px;
 }
 
+.ticket-setup-form,
+.ticket-setup-tier,
+.ticket-setup-summary {
+  display: grid;
+  gap: 12px;
+}
+
+.ticket-setup-tier {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.ticket-setup-tier legend {
+  padding-inline: 5px;
+}
+
+.ticket-setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ticket-setup-form > button,
+.ticket-setup-tier > button {
+  justify-self: start;
+}
+
 .input--textarea {
   height: auto;
   min-height: 140px;

@@ -94,7 +94,10 @@ export class EventRepository {
 
   findPublishedById(id: string, transaction?: EntityManager): Promise<EventEntity | null> {
     const events = transaction?.getRepository(EventEntity) ?? this.events;
-    return events.findOneBy({ id, status: EventStatusEnum.Published });
+    return events.createQueryBuilder('event')
+      .addSelect('event.ticketInventoryId')
+      .where('event.id = :id AND event.status = :status', { id, status: EventStatusEnum.Published })
+      .getOne();
   }
 
   findPublishedByIds(ids: string[]): Promise<EventEntity[]> {

@@ -6,4 +6,5 @@ export interface EventDetailsInterface extends EventSummaryInterface {
   images: EventImageInterface[];
   attendeeCount: number;
   likeCount: number;
+  paidTicketsEnabled?: boolean;
 }

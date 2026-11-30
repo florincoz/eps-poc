@@ -81,6 +81,9 @@ export class EventEntity {
   @Column({ type: 'integer', nullable: true })
   capacity!: number | null;
 
+  @Column({ name: 'ticket_inventory_id', type: 'uuid', nullable: true, select: false, insert: false, update: false })
+  ticketInventoryId?: string | null;
+
   @Column({
     type: 'enum',
     enum: EventStatusEnum,

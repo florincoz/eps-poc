@@ -1,0 +1,321 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ApiError, describeError } from '../../api/api-client';
+import type { EventDetailsInterface } from '../../api/interfaces/event-details.interface';
+import type { PublicTicketTiersInterface } from '../../api/interfaces/public-ticket-tiers.interface';
+import type { TicketHoldInterface } from '../../api/interfaces/ticket-hold.interface';
+import { cancelTicketHold, getTicketHold, getTicketHoldWindow, getTicketTiers, reserveTickets } from '../../api/ticket-checkout-api';
+import { Dialog } from '../../components/Dialog';
+import { useSession } from '../../session/SessionProvider';
+import { LikeControl } from './LikeControl';
+
+type SavedRequest = { id: string; selection: string };
+
+function secondsRemaining(deadline: number): number {
+  return Math.max(0, Math.ceil((deadline - Date.now()) / 1_000));
+}
+
+function formatCountdown(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function readSavedRequest(key: string): SavedRequest | null {
+  try {
+    const request = JSON.parse(sessionStorage.getItem(key) ?? 'null') as SavedRequest | null;
+    return typeof request?.id === 'string' && typeof request.selection === 'string' ? request : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveRequest(key: string, request: SavedRequest | null): void {
+  try {
+    if (request) sessionStorage.setItem(key, JSON.stringify(request));
+    else sessionStorage.removeItem(key);
+  } catch {
+    // The cart remains usable in this tab when browser storage is disabled.
+  }
+}
+
+function formatPrice(minor: number, currency: string): string {
+  const formatter = new Intl.NumberFormat(undefined, { style: 'currency', currency });
+  const fractionDigits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+  return formatter.format(minor / 10 ** fractionDigits);
+}
+
+export function TicketCheckoutPanel({ event, onLikeChanged }: {
+  event: EventDetailsInterface;
+  onLikeChanged: () => Promise<void>;
+}) {
+  const { session } = useSession();
+  const storageKey = `eps:ticket-hold:${event.id}:${session?.profile.id ?? 'guest'}`;
+  return (
+    <div className="rsvp-card ticket-checkout">
+      <TicketSelection key={storageKey} event={event} storageKey={storageKey} />
+      <div className="rsvp-card__divider" />
+      <LikeControl event={event} onLikeChanged={onLikeChanged} />
+    </div>
+  );
+}
+
+function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; storageKey: string }) {
+  const { session, requestSignIn, handleProtectedError } = useSession();
+  const accessToken = session?.accessToken;
+  const [catalog, setCatalog] = useState<PublicTicketTiersInterface | null>(null);
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [cart, setCart] = useState<{ hold: TicketHoldInterface; deadline: number } | null>(null);
+  const [remaining, setRemaining] = useState(0);
+  const [holdWindow, setHoldWindow] = useState<{ holdUntil: number; retryAt: number } | null>(null);
+  const [retryRemaining, setRetryRemaining] = useState(0);
+  const [working, setWorking] = useState(false);
+  const [isConfirmingRelease, setIsConfirmingRelease] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [initialRequest] = useState(() => readSavedRequest(storageKey));
+  const request = useRef(initialRequest);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getTicketTiers(event.id, controller.signal).then((value) => {
+      if (controller.signal.aborted) return;
+      setCatalog(value);
+      setLoadError(null);
+    }).catch((failure: unknown) => {
+      if (!controller.signal.aborted) setLoadError(describeError(failure));
+    });
+    return () => controller.abort();
+  }, [event.id, refresh]);
+
+  useEffect(() => {
+    const saved = request.current;
+    if (!accessToken || !saved) return;
+    const controller = new AbortController();
+    setWorking(true);
+    getTicketHold(event.id, saved.id, accessToken, controller.signal).then((hold) => {
+      if (controller.signal.aborted) return;
+      if (hold.status === 'active' || hold.status === 'processing') {
+        const deadline = Date.now() + hold.expiresAt - hold.serverTime;
+        setCart({ hold, deadline });
+        setRemaining(secondsRemaining(deadline));
+      } else {
+        request.current = null;
+        saveRequest(storageKey, null);
+        if (hold.status === 'expired') setNotice('Your previous ticket hold expired.');
+      }
+    }).catch((failure: unknown) => {
+      if (!controller.signal.aborted && !(failure instanceof ApiError && failure.status === 404)
+        && !handleProtectedError(failure)) setError(describeError(failure));
+    }).finally(() => { if (!controller.signal.aborted) setWorking(false); });
+    return () => controller.abort();
+  }, [event.id, accessToken, storageKey, handleProtectedError]);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    const controller = new AbortController();
+    getTicketHoldWindow(event.id, accessToken, controller.signal).then(({ holdUntil, retryAt, serverTime }) => {
+      if (controller.signal.aborted) return;
+      if (holdUntil === null || retryAt === null) {
+        setHoldWindow(null);
+        setRetryRemaining(0);
+        return;
+      }
+      const offset = Date.now() - serverTime;
+      const localWindow = { holdUntil: holdUntil + offset, retryAt: retryAt + offset };
+      const wait = localWindow.holdUntil <= Date.now() ? secondsRemaining(localWindow.retryAt) : 0;
+      setHoldWindow(localWindow);
+      setRetryRemaining(wait);
+      if (wait > 0) setError(null);
+    }).catch((failure: unknown) => {
+      if (!controller.signal.aborted) handleProtectedError(failure);
+    });
+    return () => controller.abort();
+  }, [event.id, accessToken, refresh, handleProtectedError]);
+
+  useEffect(() => {
+    if (!cart && !holdWindow) return;
+    const timer = window.setInterval(() => {
+      if (holdWindow && holdWindow.holdUntil <= Date.now()) {
+        const wait = secondsRemaining(holdWindow.retryAt);
+        setRetryRemaining(wait);
+        if (wait === 0) {
+          setHoldWindow(null);
+          setRefresh((current) => current + 1);
+        }
+      }
+      if (!cart) return;
+      const seconds = secondsRemaining(cart.deadline);
+      setRemaining(seconds);
+      if (seconds === 0) {
+        request.current = null;
+        saveRequest(storageKey, null);
+        setCart(null);
+        setIsConfirmingRelease(false);
+        setNotice('Your ticket hold expired.');
+        setRefresh((current) => current + 1);
+      }
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [cart, holdWindow, storageKey]);
+
+  async function reserve(event_: FormEvent<HTMLFormElement>) {
+    event_.preventDefault();
+    if (retryRemaining > 0) return;
+    if (!accessToken) {
+      requestSignIn({ reason: `Sign in to hold tickets for ${event.name}.`, eventId: event.id, eventName: event.name });
+      return;
+    }
+    const items = Object.entries(quantities).filter(([, quantity]) => quantity > 0)
+      .sort(([first], [second]) => first.localeCompare(second))
+      .map(([tierId, quantity]) => ({ tierId, quantity }));
+    if (!items.length) return;
+    const selection = JSON.stringify(items);
+    const pending = request.current?.selection === selection ? request.current : { id: crypto.randomUUID(), selection };
+    request.current = pending;
+    saveRequest(storageKey, pending);
+    setWorking(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const hold = await reserveTickets(event.id, pending.id, accessToken, items);
+      if (hold.status === 'active' || hold.status === 'processing') {
+        const deadline = Date.now() + hold.expiresAt - hold.serverTime;
+        setCart({ hold, deadline });
+        setRemaining(secondsRemaining(deadline));
+        setQuantities({});
+        setRefresh((current) => current + 1);
+      } else {
+        request.current = null;
+        saveRequest(storageKey, null);
+        setNotice('That hold has ended. Select tickets for a new hold.');
+        setRefresh((current) => current + 1);
+      }
+    } catch (failure) {
+      if (!handleProtectedError(failure)) setError(describeError(failure));
+      if (failure instanceof ApiError && failure.status === 409) {
+        setQuantities({});
+        setRefresh((current) => current + 1);
+      }
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function release() {
+    if (!cart || !accessToken) return;
+    setIsConfirmingRelease(false);
+    setWorking(true);
+    setError(null);
+    try {
+      const hold = await cancelTicketHold(event.id, cart.hold.id, accessToken);
+      request.current = null;
+      saveRequest(storageKey, null);
+      setCart(null);
+      setNotice(hold.status === 'expired' ? 'Your ticket hold expired.' : 'Your ticket hold was released.');
+      setRefresh((current) => current + 1);
+    } catch (failure) {
+      if (!handleProtectedError(failure)) setError(describeError(failure));
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  const totalQuantity = Object.values(quantities).reduce((total, quantity) => total + quantity, 0);
+  const isProcessing = cart?.hold.status === 'processing';
+  const now = Date.now();
+  const hasOpenTier = catalog?.tiers.some((tier) =>
+    now >= Date.parse(tier.saleStartsAt) && now < Date.parse(tier.saleEndsAt) && tier.available > 0);
+
+  return (
+    <>
+      <h2 className="rsvp-card__title">Tickets</h2>
+      {notice && <p className="muted" role="status">{notice}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {cart ? (
+        <div className="ticket-checkout__cart">
+          <strong>{isProcessing ? 'Payment processing' : 'Tickets held for you'}</strong>
+          <p>
+            {isProcessing ? 'Time remaining ' : 'You have '}
+            <strong role="timer">{formatCountdown(remaining)}</strong>
+            {!isProcessing && ' to make the payment.'}
+          </p>
+          <ul>
+            {cart.hold.items.map((item) => <li key={item.tierId}>{item.quantity} × {item.name}</li>)}
+          </ul>
+          <p>Total <strong>{formatPrice(cart.hold.totalMinor, cart.hold.currency)}</strong></p>
+          {cart.hold.status === 'active' && (
+            <>
+              <div className="ticket-checkout__actions">
+                <button type="button" className="button button--primary" aria-describedby="ticket-payment-status" disabled>
+                  Pay
+                </button>
+                <button type="button" className="button button--ghost" disabled={working} onClick={() => setIsConfirmingRelease(true)}>
+                  Release tickets
+                </button>
+              </div>
+              <p className="muted" id="ticket-payment-status">Payment is coming soon.</p>
+              {isConfirmingRelease && (
+                <Dialog label="Release these tickets?" className="ticket-release-dialog" onClose={() => setIsConfirmingRelease(false)}>
+                  <h2 className="rsvp-card__title">Release these tickets?</h2>
+                  <p className="muted">Your hold will end and the tickets will go back on sale.</p>
+                  <div className="ticket-checkout__actions">
+                    <button type="button" className="button button--ghost" onClick={() => setIsConfirmingRelease(false)}>
+                      Keep tickets
+                    </button>
+                    <button type="button" className="button button--danger" onClick={() => void release()}>
+                      Confirm release
+                    </button>
+                  </div>
+                </Dialog>
+              )}
+            </>
+          )}
+        </div>
+      ) : loadError ? (
+        <div className="ticket-checkout__cart">
+          <p className="form-error" role="alert">{loadError}</p>
+          <button type="button" className="button button--ghost" onClick={() => setRefresh(refresh + 1)}>Retry</button>
+        </div>
+      ) : catalog ? (
+        <form className="ticket-checkout__cart" onSubmit={reserve}>
+          <p className="muted">Hold up to {catalog.accountLimit} tickets in one 10-minute window. Changing your cart uses the same deadline.</p>
+          {retryRemaining > 0 && (
+            <p>You can hold tickets again in <strong role="timer" aria-label="Time until you can hold tickets again">
+              {formatCountdown(retryRemaining)}
+            </strong>.</p>
+          )}
+          {catalog.tiers.map((tier) => {
+            const quantity = quantities[tier.id] ?? 0;
+            const maximum = Math.min(tier.available, catalog.accountLimit - totalQuantity + quantity);
+            const isUpcoming = now < Date.parse(tier.saleStartsAt);
+            const isClosed = now >= Date.parse(tier.saleEndsAt);
+            return (
+              <label className="ticket-checkout__tier" key={tier.id}>
+                <span>
+                  <strong>{tier.name}</strong>
+                  <span className="muted">{formatPrice(tier.priceMinor, tier.currency)} each</span>
+                  {isUpcoming && <span className="muted">Opens {new Date(tier.saleStartsAt).toLocaleString()}</span>}
+                  {isClosed && <span className="muted">Sales closed</span>}
+                  {!tier.available && !isUpcoming && !isClosed && <span className="muted">Sold out</span>}
+                </span>
+                <input type="number" className="input" aria-label={`${tier.name} quantity`} min={0} max={maximum}
+                  value={quantity} disabled={working || isUpcoming || isClosed || !tier.available}
+                  onChange={(change) => setQuantities({ ...quantities, [tier.id]: Math.max(0, Math.min(maximum, Math.trunc(Number(change.target.value)))) })} />
+              </label>
+            );
+          })}
+          {hasOpenTier && (
+            <button type="submit" className="button button--primary button--block"
+              disabled={working || retryRemaining > 0 || (!!accessToken && !totalQuantity)}>
+              {working ? 'Checking tickets…' : accessToken ? 'Hold tickets' : 'Sign in to hold tickets'}
+            </button>
+          )}
+          <button type="button" className="button button--ghost" disabled={working} onClick={() => {
+            setQuantities({});
+            setRefresh(refresh + 1);
+          }}>Refresh availability</button>
+        </form>
+      ) : <p className="muted">Checking ticket availability…</p>}
+    </>
+  );
+}

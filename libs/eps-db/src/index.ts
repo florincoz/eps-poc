@@ -44,5 +44,8 @@ export { TicketPaymentError } from './errors/ticket-payment.error';
 export { EventRevenueRepository } from './repositories/event-revenue.repository';
 export { TicketFeeRepository } from './repositories/ticket-fee.repository';
 export { TicketPaymentRepository } from './repositories/ticket-payment.repository';
+export { TicketTierRepository } from './repositories/ticket-tier.repository';
+export { TicketTiersModule } from './ticket-tiers.module';
+export type { TicketTierInterface } from './interfaces/ticket-tier.interface';
 export type { TicketFeeTargetInterface } from './interfaces/ticket-fee-target.interface';
 export type { EventRevenueRowInterface } from './interfaces/event-revenue-row.interface';

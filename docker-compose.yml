@@ -22,6 +22,19 @@ services:
       timeout: 5s
       retries: 15
 
+  redis:
+    image: redis:8.6-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
   api:
     build:
       context: .
@@ -29,10 +42,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_started
+        required: false
     environment:
       <<: *database-environment
       API_SESSION_SECRET: "${API_SESSION_SECRET:-}"
       API_CORS_ORIGINS: "${API_CORS_ORIGINS:-}"
+      REDIS_URL: redis://redis:6379
+      TICKETING_ACCOUNT_LIMIT: "${TICKETING_ACCOUNT_LIMIT:-4}"
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       OPENAI_INFERENCE_MODEL: "${OPENAI_INFERENCE_MODEL:-}"
       OPENAI_EMBEDDING_MODEL: "${OPENAI_EMBEDDING_MODEL:-}"
@@ -55,10 +73,14 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_started
+        required: false
     environment:
       <<: *database-environment
       DASHBOARD_SESSION_SECRET: "${DASHBOARD_SESSION_SECRET:-}"
       DASHBOARD_CORS_ORIGINS: "${DASHBOARD_CORS_ORIGINS:-}"
+      REDIS_URL: redis://redis:6379
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       OPENAI_INFERENCE_MODEL: "${OPENAI_INFERENCE_MODEL:-}"
     ports:
@@ -103,3 +125,4 @@ services:
 
 volumes:
   postgres-data:
+  redis-data:

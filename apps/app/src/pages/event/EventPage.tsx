@@ -26,6 +26,7 @@ import {
 import { describeAddressLines, describePlace, isOnlineOnly, mapSearchUrl } from '../../utils/event-location';
 import { EventGallery } from './EventGallery';
 import { RsvpPanel } from './RsvpPanel';
+import { TicketCheckoutPanel } from './TicketCheckoutPanel';
 import { useEventDetails } from './useEventDetails';
 import './event.css';
 
@@ -221,8 +222,10 @@ export function EventPage({ eventId }: { eventId: string }) {
           {event.images.length > 1 && <EventGallery images={event.images} eventName={event.name} />}
         </div>
 
-        <aside className="event-body__aside" aria-label="Reserve a spot and likes">
-          <RsvpPanel event={event} onParticipationChanged={refreshCounts} />
+        <aside className="event-body__aside" aria-label={event.paidTicketsEnabled ? 'Tickets and likes' : 'Reserve a spot and likes'}>
+          {event.paidTicketsEnabled
+            ? <TicketCheckoutPanel event={event} onLikeChanged={refreshCounts} />
+            : <RsvpPanel event={event} onParticipationChanged={refreshCounts} />}
         </aside>
       </div>
     </article>

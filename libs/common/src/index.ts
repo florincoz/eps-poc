@@ -11,3 +11,5 @@ export { configureHttpApi } from './http/configure-http-api.utils';
 export { isDatabaseError } from './http/database-error.utils';
 export { PageQueryDto } from './http/dtos/page-query.dto';
 export { trimText } from './http/trim-text.utils';
+export { TicketInventoryModule } from './ticket-inventory/ticket-inventory.module';
+export { TicketInventoryService } from './ticket-inventory/ticket-inventory.service';

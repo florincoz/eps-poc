@@ -25,6 +25,7 @@ import { useToast } from '../../toasts/ToastProvider';
 import { formatEventDate } from '../../utils/event-format';
 import { AttendeeList } from './AttendeeList';
 import { ImageManager } from './ImageManager';
+import { TicketSetupPanel } from './TicketSetupPanel';
 
 const customerAppUrl = import.meta.env.VITE_APP_URL ?? 'http://localhost:5173';
 
@@ -217,6 +218,7 @@ export function EventDetailPage({ eventId }: { eventId: string }) {
         </section>
       )}
 
+      <TicketSetupPanel key={event.id} eventId={event.id} timeZone={event.timeZone} published={event.status === 'published'} />
       <ImageManager eventId={event.id} images={event.images} onImagesChanged={loadEvent} />
       <AttendeeList eventId={event.id} refreshKey={event.updatedAt} />
 

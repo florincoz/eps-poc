@@ -30,8 +30,9 @@ export class EventCatalogService {
     if (!event) {
       throw new NotFoundException('Event not found');
     }
-    const response = await this.views.withDetails(event);
+    const { ticketInventoryId, ...details } = event;
+    const response = await this.views.withDetails(details);
     await this.capture.recordDetailView(eventId, tracking);
-    return response;
+    return ticketInventoryId ? { ...response, paidTicketsEnabled: true } : response;
   }
 }
