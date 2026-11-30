@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { describeError } from '../../api/api-client';
+import type { EventDraftInterface } from '../../api/interfaces/event-draft.interface';
 import type { MerchantEventDetailsInterface } from '../../api/interfaces/merchant-event-details.interface';
 import { createMerchantEvent, getMerchantEvent, updateMerchantEvent } from '../../api/merchant-api';
 import { CoverThumb } from '../../components/EventVisuals';
@@ -9,8 +10,11 @@ import { Link, navigateTo } from '../../router/router';
 import { useMerchantSession } from '../../session/MerchantSessionProvider';
 import { useToast } from '../../toasts/ToastProvider';
 import { availableTimeZones } from '../../utils/zoned-time';
+import { EventAutofill } from './EventAutofill';
+import { EventPlanningSuggestions } from './EventPlanningSuggestions';
 import {
   emptyEventFormValues,
+  fillFromEventDraft,
   formValuesFromEvent,
   toEventInput,
   validateEventForm,
@@ -28,6 +32,7 @@ export function EventFormPage({ eventId }: { eventId?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const timeZones = useMemo(availableTimeZones, []);
+  const timeZoneWasEdited = useRef(false);
 
   useEffect(() => {
     if (!eventId) {
@@ -46,7 +51,15 @@ export function EventFormPage({ eventId }: { eventId?: string }) {
   }, [eventId, accessToken, handleProtectedError]);
 
   function updateField(field: keyof EventFormValues, value: string) {
+    if (field === 'timeZone') {
+      timeZoneWasEdited.current = true;
+    }
     setValues((current) => ({ ...current, [field]: value }));
+  }
+
+  function applyDraft(draft: EventDraftInterface, requestedTimeZone: string) {
+    const preserveTimeZone = timeZoneWasEdited.current;
+    setValues((current) => fillFromEventDraft(current, draft, requestedTimeZone, preserveTimeZone));
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -140,11 +153,19 @@ export function EventFormPage({ eventId }: { eventId?: string }) {
         </span>
       </div>
 
+      {!isEditing && (
+        <div className="form-layout event-planning">
+          <EventAutofill timeZone={values.timeZone} onDraft={applyDraft} />
+          <EventPlanningSuggestions />
+        </div>
+      )}
+
       <form className="form-layout" onSubmit={handleSubmit}>
         <div className="form-layout__main">
           <section className="form-card">
             <h2 className="panel-title">Basics</h2>
             {field('name', 'Event name', { maxLength: 200, required: true, placeholder: 'Jazz in the Attic' })}
+            {field('category', 'Category', { maxLength: 100, placeholder: 'Music' })}
             <div className="field">
               <label className="field__label" htmlFor="event-description">
                 Description
@@ -173,6 +194,7 @@ export function EventFormPage({ eventId }: { eventId?: string }) {
                 Time zone
               </label>
               <select id="event-time-zone" className="input" value={values.timeZone} onChange={(changeEvent) => updateField('timeZone', changeEvent.target.value)}>
+                {!timeZones.includes(values.timeZone) && <option value={values.timeZone}>{values.timeZone.replace(/_/g, ' ')}</option>}
                 {timeZones.map((zone) => (
                   <option key={zone} value={zone}>
                     {zone.replace(/_/g, ' ')}

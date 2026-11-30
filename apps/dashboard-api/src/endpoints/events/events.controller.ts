@@ -1,3 +1,4 @@
+import { AnalyticsReportsService } from '@eps-nibiru/analytics';
 import { PageQueryDto, type SessionAccountInterface } from '@eps-nibiru/common';
 import {
   Body,
@@ -12,10 +13,13 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import { CurrentMerchant } from '../../common/authentication/current-merchant.decorator';
 import { MerchantAuthGuard } from '../../common/authentication/merchant-auth.guard';
+import { DraftEventService } from './draft-event/draft-event.service';
 import { AddEventImageDto } from './dtos/add-event-image.dto';
 import { CreateEventDto } from './dtos/create-event.dto';
+import { DescribeEventDto } from './dtos/describe-event.dto';
 import { UpdateEventImageDto } from './dtos/update-event-image.dto';
 import { UpdateEventDto } from './dtos/update-event.dto';
 import { ManageEventsService } from './manage-events/manage-events.service';
@@ -23,11 +27,28 @@ import { ManageEventsService } from './manage-events/manage-events.service';
 @Controller('events')
 @UseGuards(MerchantAuthGuard)
 export class EventsController {
-  constructor(private readonly events: ManageEventsService) {}
+  constructor(
+    private readonly events: ManageEventsService,
+    private readonly drafts: DraftEventService,
+    private readonly analytics: AnalyticsReportsService,
+  ) {}
 
   @Get()
   list(@CurrentMerchant() merchant: SessionAccountInterface, @Query() page: PageQueryDto) {
     return this.events.list(merchant.id, page.limit, page.offset);
+  }
+
+  @Get('planning-suggestions')
+  @UseGuards(ThrottlerGuard)
+  planningSuggestions() {
+    return this.analytics.eventPlanningSuggestions();
+  }
+
+  @Post('draft')
+  @HttpCode(200)
+  @UseGuards(ThrottlerGuard)
+  draft(@Body() input: DescribeEventDto) {
+    return this.drafts.fromDescription(input);
   }
 
   @Get(':eventId')

@@ -82,6 +82,16 @@ function demandDimensionsSql(officeWide: boolean): string {
        SELECT DISTINCT source.hour, dimension.*, source.search_id, 1 AS searches ${dimensions}`;
 }
 
+export const planningSearchDemandSql = `
+  WITH demand AS (${demandDimensionsSql(true)}), totals AS (
+    SELECT kind, city, category, sum(searches)::float8 AS searches
+    FROM demand WHERE kind IN ('city', 'category') AND ${inSelectedWindow}
+    GROUP BY kind, city, category HAVING sum(searches) >= 5
+  )
+  SELECT DISTINCT ON (kind) city, category, searches FROM totals
+  ORDER BY kind, searches DESC, city, category
+`;
+
 export function historicalDemandSql(officeWide: boolean): string {
   return `
     WITH demand AS (${demandDimensionsSql(officeWide)}), weeks AS (

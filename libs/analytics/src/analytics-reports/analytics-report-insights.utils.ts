@@ -5,6 +5,8 @@ import type { AnalyticsWindowInterface } from '../interfaces/analytics-window.in
 import { ratio } from './analytics-metrics.utils';
 import type { ActivityBreakdownInterface } from './interfaces/activity-breakdown.interface';
 import type { DemandHistoryInterface } from './interfaces/demand-history.interface';
+import type { PlanningEventActivityInterface } from './interfaces/planning-event-activity.interface';
+import type { PlanningSearchDemandInterface } from './interfaces/planning-search-demand.interface';
 import type { SupplyGapInterface } from './interfaces/supply-gap.interface';
 
 export function demandOutlook(today: string, history: DemandHistoryInterface[]) {
@@ -23,6 +25,31 @@ export function demandOutlook(today: string, history: DemandHistoryInterface[]) 
       };
     }),
   };
+}
+
+export function eventPlanningDrafts(
+  range: InsightDraftInterface['range'], recent: InsightDraftInterface['range'],
+  demand: PlanningSearchDemandInterface[], activity: PlanningEventActivityInterface[], gaps: SupplyGapInterface[],
+): InsightDraftInterface[] {
+  return [
+    ...gaps.slice(0, 1).map(({ city, category, searches, upcomingEvents }) => ({
+      id: `planning-supply:${JSON.stringify([city, category])}`,
+      range: recent, figures: { recentSearches: searches, upcomingEvents }, target: { city, category },
+      recommendation: 'Check upcoming options in this city and category for a chance to meet guest demand.',
+    })),
+    ...demand.map(({ city, category, searches }) => ({
+      id: `planning-demand:${JSON.stringify([city, category])}`,
+      range, figures: { searches }, target: { city: city ?? undefined, category: category ?? undefined },
+      recommendation: city
+        ? 'Consider this city when shortlisting locations with existing guest interest.'
+        : 'Explore a format in this category to appeal to guests already searching for it.',
+    })),
+    ...activity.map(({ category, events, detailViews, rsvps }) => ({
+      id: `planning-activity:${JSON.stringify(category)}`,
+      range, figures: { events, detailViews, rsvps }, target: { category },
+      recommendation: 'Explore an event in this category, where existing listings have attracted reservations.',
+    })),
+  ];
 }
 
 export function insightDrafts(

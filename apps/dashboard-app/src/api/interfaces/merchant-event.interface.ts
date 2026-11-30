@@ -12,6 +12,7 @@ export interface MerchantEventInterface {
   venueName: string | null;
   address: string | null;
   city: string | null;
+  category?: string | null;
   postalCode: string | null;
   countryCode: string | null;
   onlineUrl: string | null;

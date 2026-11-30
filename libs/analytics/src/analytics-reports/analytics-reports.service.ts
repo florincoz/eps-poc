@@ -7,20 +7,22 @@ import { analyticsWindow, dayMs, publicWindow, utcDate, windowParameters } from 
 import type { AnalyticsQueryDto } from '../dtos/analytics-query.dto';
 import type { AnalyticsWindowInterface } from '../interfaces/analytics-window.interface';
 import { activityMetrics, funnelMetrics } from './analytics-metrics.utils';
-import { demandOutlook, insightDrafts } from './analytics-report-insights.utils';
+import { demandOutlook, eventPlanningDrafts, insightDrafts } from './analytics-report-insights.utils';
 import {
-  breakdownSql, currentTotalsSql, merchantBreakdownSql, periodJourneysSql, periodVolumesSql, scopedEventsSql,
-  weeklyJourneysSql, weeklyVolumesSql,
+  breakdownSql, currentTotalsSql, merchantBreakdownSql, periodJourneysSql, periodVolumesSql, planningEventActivitySql,
+  scopedEventsSql, weeklyJourneysSql, weeklyVolumesSql,
 } from './analytics-reports.sql';
 import {
   attributedSearchCountSql, historicalDemandSql, interestTermsSql, officeLowResultsSql,
-  officeSearchSummarySql, supplyGapsSql, weeklySearchSql,
+  officeSearchSummarySql, planningSearchDemandSql, supplyGapsSql, weeklySearchSql,
 } from './analytics-search.sql';
 import type { ActivityBreakdownInterface } from './interfaces/activity-breakdown.interface';
 import type { AnalyticsFunnelInterface } from './interfaces/analytics-funnel.interface';
 import type { AnalyticsRefreshStateInterface } from './interfaces/analytics-refresh-state.interface';
 import type { AnalyticsVolumeInterface } from './interfaces/analytics-volume.interface';
 import type { DemandHistoryInterface } from './interfaces/demand-history.interface';
+import type { PlanningEventActivityInterface } from './interfaces/planning-event-activity.interface';
+import type { PlanningSearchDemandInterface } from './interfaces/planning-search-demand.interface';
 import type { SearchInterestInterface } from './interfaces/search-interest.interface';
 import type { SupplyGapInterface } from './interfaces/supply-gap.interface';
 
@@ -152,6 +154,22 @@ export class AnalyticsReportsService {
       };
     });
     return { ...report, ...await this.insight.suggestions(window, report.refreshedAt, terms, drafts) };
+  }
+
+  async eventPlanningSuggestions() {
+    const recent = analyticsWindow(null, {});
+    const now = new Date();
+    const { history, refreshedAt, drafts } = await this.read(recent, async (manager, state) => {
+      const history = { ...recent, from: utcDate(state.trackingStartedAt.getTime()) };
+      const params = windowParameters(history);
+      const demand: PlanningSearchDemandInterface[] = await manager.query(planningSearchDemandSql, params);
+      const activity: PlanningEventActivityInterface[] = await manager.query(planningEventActivitySql, params);
+      const gaps: SupplyGapInterface[] = await manager.query(supplyGapsSql(true), [...windowParameters(recent), now]);
+      const drafts = eventPlanningDrafts(publicWindow(history), publicWindow(recent), demand, activity, gaps);
+      return { history, refreshedAt: state.refreshedAt, drafts };
+    });
+    const { source, actionCards } = await this.insight.suggestions(history, refreshedAt, [], drafts);
+    return { source, actionCards };
   }
 
   private async read<T>(

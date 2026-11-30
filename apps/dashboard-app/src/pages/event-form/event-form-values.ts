@@ -1,3 +1,4 @@
+import type { EventDraftInterface } from '../../api/interfaces/event-draft.interface';
 import type { EventInputInterface } from '../../api/interfaces/event-input.interface';
 import type { MerchantEventInterface } from '../../api/interfaces/merchant-event.interface';
 import { fromZonedInputValue, toZonedInputValue } from '../../utils/zoned-time';
@@ -11,6 +12,7 @@ export const emptyEventFormValues = {
   venueName: '',
   address: '',
   city: '',
+  category: '',
   postalCode: '',
   countryCode: '',
   onlineUrl: '',
@@ -32,6 +34,7 @@ export function formValuesFromEvent(event: MerchantEventInterface): EventFormVal
     venueName: event.venueName ?? '',
     address: event.address ?? '',
     city: event.city ?? '',
+    category: event.category ?? '',
     postalCode: event.postalCode ?? '',
     countryCode: event.countryCode ?? '',
     onlineUrl: event.onlineUrl ?? '',
@@ -40,6 +43,43 @@ export function formValuesFromEvent(event: MerchantEventInterface): EventFormVal
     render3dQuoteBrief: event.render3dQuoteBrief ?? '',
     capacity: event.capacity === null ? '' : String(event.capacity),
   };
+}
+
+export function fillFromEventDraft(
+  current: EventFormValues, draft: EventDraftInterface, requestedTimeZone: string, timeZoneWasEdited: boolean,
+): EventFormValues {
+  const filled = { ...current };
+  const textFields = ['name', 'description', 'venueName', 'address', 'city', 'category', 'postalCode', 'countryCode', 'onlineUrl'] as const;
+  for (const field of textFields) {
+    if (!filled[field].trim() && draft[field]) {
+      filled[field] = draft[field];
+    }
+  }
+  if (!filled.capacity && draft.capacity !== undefined) {
+    filled.capacity = String(draft.capacity);
+  }
+  if (!timeZoneWasEdited && !current.startsAt && !current.endsAt && draft.timeZone) {
+    filled.timeZone = draft.timeZone;
+  }
+  const draftTimeZone = draft.timeZone ?? requestedTimeZone;
+  const inFormTimeZone = (value: string | undefined) => value && (draftTimeZone === filled.timeZone
+    ? value : toZonedInputValue(fromZonedInputValue(value, draftTimeZone), filled.timeZone));
+  const startsAt = inFormTimeZone(draft.startsAt);
+  const endsAt = inFormTimeZone(draft.endsAt);
+  if (!filled.startsAt && startsAt && (!filled.endsAt || startsAt < filled.endsAt)) {
+    filled.startsAt = startsAt;
+  }
+  if (!filled.endsAt && endsAt && (!filled.startsAt || endsAt > filled.startsAt)) {
+    filled.endsAt = endsAt;
+  }
+  if (draft.render3dUrl && (!filled.render3dOption || filled.render3dOption === 'link')) {
+    filled.render3dOption = 'link';
+    filled.render3dUrl ||= draft.render3dUrl;
+  } else if (draft.render3dQuoteRequested && (!filled.render3dOption || filled.render3dOption === 'quote')) {
+    filled.render3dOption = 'quote';
+    filled.render3dQuoteBrief ||= draft.render3dQuoteBrief ?? '';
+  }
+  return filled;
 }
 
 function optionalText(value: string): string | null {
@@ -85,6 +125,7 @@ export function toEventInput(values: EventFormValues): EventInputInterface {
     venueName: optionalText(values.venueName),
     address: optionalText(values.address),
     city: optionalText(values.city),
+    category: optionalText(values.category),
     postalCode: optionalText(values.postalCode),
     countryCode: optionalText(values.countryCode)?.toUpperCase() ?? null,
     onlineUrl: optionalText(values.onlineUrl),

@@ -733,6 +733,68 @@
   border-color: rgba(255, 107, 107, 0.22);
 }
 
+.event-planning {
+  margin-bottom: 24px;
+}
+
+.event-planning .form-card {
+  margin-bottom: 0;
+}
+
+.event-planning__autofill {
+  border-color: rgba(155, 123, 255, 0.3);
+  background: linear-gradient(135deg, rgba(155, 123, 255, 0.12), rgba(255, 255, 255, 0.025));
+}
+
+.event-planning__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.event-planning__title svg {
+  color: var(--violet-soft);
+  flex-shrink: 0;
+}
+
+.event-planning__autofill-button,
+.event-planning__error .button {
+  align-self: flex-start;
+}
+
+.event-planning__suggestions {
+  gap: 12px;
+  padding: 20px;
+}
+
+.event-planning__error {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.event-planning__list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.event-planning__list li {
+  display: grid;
+  gap: 3px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.event-planning__list li p {
+  color: var(--text-muted);
+}
+
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -57,6 +57,8 @@ test('analytics capture, report scopes, forecasts, and provider fallback', async
   );
   let officeCalls = 0;
   let merchantCalls = 0;
+  let draftingPrompt;
+  let planningPrompt;
   context.mock.method(OfficeInference.prototype, 'generateText', async (prompt) => {
     officeCalls++;
     const { terms, actions } = JSON.parse(prompt);
@@ -65,7 +67,26 @@ test('analytics capture, report scopes, forecasts, and provider fallback', async
       actions: actions.length ? [{ id: actions[0].id, recommendation: 'Invite merchants to offer family workshops.' }] : [],
     });
   });
-  context.mock.method(MerchantInference.prototype, 'generateText', async () => {
+  context.mock.method(MerchantInference.prototype, 'generateText', async (prompt) => {
+    const input = JSON.parse(prompt);
+    if (input.description) {
+      draftingPrompt = input;
+      if (input.description === 'Provider is unavailable') {
+        throw new Error('Mock connection failure');
+      }
+      return JSON.stringify({
+        name: ' Science Night ', category: 'Family', startsAt: '2027-02-19T19:00', endsAt: '2027-02-19T18:00',
+        timeZone: 'Europe/Bucharest', capacity: 50, postalCode: '012345', city: 'Bucharest',
+        onlineUrl: 'https://example.com/science', render3dUrl: 'https://example.com/invented',
+        countryCode: 'Romania', merchantId: 'unknown',
+      });
+    }
+    if (input.actions.some(({ id }) => id.startsWith('planning-'))) {
+      planningPrompt = input;
+      return JSON.stringify({ groups: [], actions: [{
+        id: input.actions[0].id, recommendation: 'Look for a venue for a family science night.',
+      }] });
+    }
     merchantCalls++;
     if (merchantCalls === 1) {
       return JSON.stringify({ groups: [{ label: 'Fabricated', terms: [999] }], actions: [] });
@@ -239,6 +260,37 @@ test('analytics capture, report scopes, forecasts, and provider fallback', async
   assert.deepEqual(ai.actionCards[0].figures, { searches: 8, upcomingEvents: 1 });
   await office(`/analytics/insights?${range}`, 200, { token: admin });
   assert.equal(officeCalls, 1);
+
+  await context.test('creation suggestions use platform aggregates and AI fills a validated draft', async () => {
+    await dashboard('/events/planning-suggestions', 401);
+    await dashboard('/events/draft', 401, { method: 'POST', body: {} });
+    const suggestions = await dashboard('/events/planning-suggestions', 200, { token: secondToken });
+    assert.equal(suggestions.source, 'ai');
+    const gap = suggestions.actionCards.find(({ id }) => id.startsWith('planning-supply:'));
+    assert.deepEqual(gap.target, { city, category });
+    assert.deepEqual(gap.figures, { recentSearches: 8, upcomingEvents: 1 });
+    assert.equal(gap.recommendation, 'Look for a venue for a family science night.');
+    assert.deepEqual(planningPrompt.terms, []);
+    const suggestionsText = JSON.stringify(planningPrompt);
+    for (const privateValue of [event.id, other.id, term, `unanswered${suffix}`]) {
+      assert.equal(suggestionsText.includes(privateValue), false);
+    }
+
+    const draft = (body, status = 200) => dashboard('/events/draft', status, { method: 'POST', token: secondToken, body });
+    const timeZone = 'Europe/Bucharest';
+    await draft({ description: '   ', timeZone }, 400);
+    await draft({ description: 'Science Night', timeZone: 'unknown' }, 400);
+    const description = 'Science Night, Feb 19 at 7 pm in Bucharest, 50 guests, postal code 012345. https://example.com/science';
+    assert.deepEqual(await draft({ description, timeZone }), {
+      name: 'Science Night', category: 'Family', startsAt: '2027-02-19T19:00', timeZone,
+      capacity: 50, postalCode: '012345', city: 'Bucharest', onlineUrl: 'https://example.com/science',
+    });
+    assert.deepEqual(draftingPrompt, {
+      description, defaultTimeZone: timeZone,
+      referenceDate: new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone }).format(new Date()),
+    });
+    await draft({ description: 'Provider is unavailable', timeZone }, 503);
+  });
 
   await context.test('funnels count ordered steps once per event and session', async () => {
     const funnelEvent = await createEvent(firstToken, 'Ordered funnel');

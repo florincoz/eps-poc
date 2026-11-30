@@ -92,6 +92,19 @@ export const breakdownSql = `
   SELECT * FROM ranked WHERE rank <= 15 ORDER BY dimension, rank
 `;
 
+export const planningEventActivitySql = `
+  WITH scoped_events AS (${scopedEventsSql}), scoped_activity AS (${scopedActivitySql})
+  SELECT event.category, count(DISTINCT event.id)::float8 AS events,
+    sum(activity.detail_views)::float8 AS "detailViews", sum(activity.rsvps)::float8 AS rsvps
+  FROM scoped_events AS event JOIN scoped_activity AS activity ON event.id = activity.event_id
+  WHERE event.status = 'published' AND event.deleted_at IS NULL AND event.category IS NOT NULL
+    AND activity.hour >= ($1::date::timestamp AT TIME ZONE 'UTC')
+    AND activity.hour < ($2::date::timestamp AT TIME ZONE 'UTC')
+    AND (activity.detail_views > 0 OR activity.rsvps > 0)
+  GROUP BY event.category HAVING count(DISTINCT event.id) >= 3 AND sum(activity.rsvps) > 0
+  ORDER BY rsvps DESC, "detailViews" DESC, event.category LIMIT 1
+`;
+
 function comparisonJourneysSql(windows: string): string {
   return `
     WITH scoped_events AS (${scopedEventsSql}), windows AS (${windows}), ordered_steps AS (

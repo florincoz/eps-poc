@@ -2,8 +2,10 @@ import { requestJson } from './api-client';
 import type { AccountProfileInterface } from './interfaces/account-profile.interface';
 import type { AuthSessionInterface } from './interfaces/auth-session.interface';
 import type { EventAttendeeInterface } from './interfaces/event-attendee.interface';
+import type { EventDraftInterface } from './interfaces/event-draft.interface';
 import type { EventImageInterface } from './interfaces/event-image.interface';
 import type { EventInputInterface } from './interfaces/event-input.interface';
+import type { EventPlanningSuggestionsInterface } from './interfaces/event-planning-suggestions.interface';
 import type { ImageInputInterface } from './interfaces/image-input.interface';
 import type { MerchantEventDetailsInterface } from './interfaces/merchant-event-details.interface';
 import type { MerchantEventInterface } from './interfaces/merchant-event.interface';
@@ -48,6 +50,19 @@ export function listMerchantEvents(accessToken: string, limit = 100, offset = 0)
 
 export function getMerchantEvent(eventId: string, accessToken: string) {
   return requestJson<MerchantEventDetailsInterface>(eventPath(eventId), { accessToken });
+}
+
+export function getEventPlanningSuggestions(accessToken: string, signal: AbortSignal) {
+  return requestJson<EventPlanningSuggestionsInterface>('/events/planning-suggestions', { accessToken, signal });
+}
+
+export function draftMerchantEvent(description: string, timeZone: string, accessToken: string, signal: AbortSignal) {
+  return requestJson<EventDraftInterface>('/events/draft', {
+    method: 'POST',
+    body: { description, timeZone },
+    accessToken,
+    signal,
+  });
 }
 
 export function createMerchantEvent(input: EventInputInterface, accessToken: string) {
