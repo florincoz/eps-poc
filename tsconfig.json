@@ -12,5 +12,5 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["apps/api/src", "apps/*-api/src", "libs", "db"]
+  "include": ["apps/api/src", "apps/*-api/src", "libs"]
 }

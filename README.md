@@ -14,7 +14,7 @@ Proof-of-concept monorepo with NestJS APIs and React frontends built with Vite.
 | `apps/office-app` | Office frontend | 5175 | `npm run dev:office-app` |
 | `apps/billing-api` | Billing API | 3003 | `npm run dev:billing-api` |
 
-`libs/common` is reserved for shared code. `db` holds the directories for entities, migrations, and repositories.
+`libs/common` is reserved for shared code. `libs/eps-db/src` holds the directories for entities, migrations, and repositories.
 
 ## Getting started
 
