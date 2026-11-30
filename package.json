@@ -1,0 +1,39 @@
+{
+  "name": "eps-nibiru",
+  "version": "0.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "nest build --all && npm run build:app && npm run build:dashboard-app && npm run build:office-app",
+    "build:app": "tsc -p apps/app && vite build apps/app",
+    "build:dashboard-app": "tsc -p apps/dashboard-app && vite build apps/dashboard-app",
+    "build:office-app": "tsc -p apps/office-app && vite build apps/office-app",
+    "dev:api": "nest start api --watch",
+    "dev:app": "vite apps/app",
+    "dev:dashboard-api": "nest start dashboard-api --watch",
+    "dev:dashboard-app": "vite apps/dashboard-app",
+    "dev:office-api": "nest start office-api --watch",
+    "dev:office-app": "vite apps/office-app",
+    "dev:billing-api": "nest start billing-api --watch"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "@nestjs/platform-express": "^12.6.3",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^12.0.15",
+    "@types/node": "^24.3.0",
+    "@types/react": "^18.3.11",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.8"
+  }
+}
