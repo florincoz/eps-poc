@@ -30,7 +30,7 @@ function actionKind(card: ActionCardInterface): { label: string; tone: string } 
 }
 
 function inPlainLanguage(text: string): string {
-  return text.replace(/RSVPs/g, 'reservations').replace(/RSVP/g, 'reservation');
+  return text.replace(/\bRSVPs\b/g, 'reservations').replace(/\bRSVP\b/g, 'reservation');
 }
 
 function formatFigure(key: string, value: number): string {
