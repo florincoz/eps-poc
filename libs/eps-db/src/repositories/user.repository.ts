@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { UserRoleEntity } from '../entities/user-roles.entity';
 import { UserEntity } from '../entities/user.entity';
 import type { CreateAccountInputInterface } from '../interfaces/create-account-input.interface';
 import { normalizeEmail } from './normalize-email.utils';
@@ -12,13 +13,19 @@ export class UserRepository {
     private readonly users: Repository<UserEntity>,
   ) {}
 
-  async create(input: CreateAccountInputInterface): Promise<UserEntity> {
-    const user = await this.users.save({
-      email: normalizeEmail(input.email),
-      displayName: input.displayName,
-      passwordHash: input.passwordHash,
+  create(input: CreateAccountInputInterface, roleId?: string): Promise<UserEntity> {
+    return this.users.manager.transaction(async (manager) => {
+      const users = manager.getRepository(UserEntity);
+      const user = await users.save({
+        email: normalizeEmail(input.email),
+        displayName: input.displayName,
+        passwordHash: input.passwordHash,
+      });
+      if (roleId) {
+        await manager.getRepository(UserRoleEntity).insert({ userId: user.id, roleId });
+      }
+      return users.findOneByOrFail({ id: user.id });
     });
-    return this.users.findOneByOrFail({ id: user.id });
   }
 
   findById(id: string): Promise<UserEntity | null> {
@@ -67,8 +74,12 @@ export class UserRepository {
     return affected === 1;
   }
 
-  async revokeSessions(id: string): Promise<boolean> {
-    const { affected } = await this.users.increment({ id }, 'sessionVersion', 1);
+  async revokeSessions(id: string, sessionVersion?: number): Promise<boolean> {
+    const { affected } = await this.users.increment(
+      sessionVersion === undefined ? { id } : { id, sessionVersion, isActive: true },
+      'sessionVersion',
+      1,
+    );
     return affected === 1;
   }
 }

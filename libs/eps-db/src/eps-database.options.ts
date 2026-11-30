@@ -7,6 +7,7 @@ import { EventAttendeeEntity } from './entities/event-attendee.entity';
 import { EventImageEntity } from './entities/event-image.entity';
 import { EventLikeEntity } from './entities/event-like.entity';
 import { EventEntity } from './entities/event.entity';
+import { MerchantEntity } from './entities/merchant.entity';
 import { PermissionEntity } from './entities/permission.entity';
 import { RolePermissionEntity } from './entities/role-permissions.entity';
 import { RoleEntity } from './entities/role.entity';
@@ -39,6 +40,7 @@ export function getEpsDatabaseOptions() {
       EventImageEntity,
       EventLikeEntity,
       EventEntity,
+      MerchantEntity,
       PermissionEntity,
       RolePermissionEntity,
       RoleEntity,

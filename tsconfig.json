@@ -13,6 +13,7 @@
     "strict": true,
     "skipLibCheck": true,
     "paths": {
+      "@eps-nibiru/common": ["./libs/common/src"],
       "@eps-nibiru/eps-db": ["./libs/eps-db/src"],
       "@eps-nibiru/openai": ["./libs/openai/src"]
     }

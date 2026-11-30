@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Brackets, IsNull, Not, Repository, type FindOptionsWhere } from 'typeorm';
 import { CustomerEventEntity } from '../entities/customer-event.entity';
 import { CustomerEntity } from '../entities/customer.entity';
 import { EventAttendeeEntity } from '../entities/event-attendee.entity';
 import { EventEntity } from '../entities/event.entity';
 import { EventAttendanceStatusEnum } from '../enums/event-attendance-status.enum';
 import { EventStatusEnum } from '../enums/event-status.enum';
+import { EventCapacityError } from '../errors/event-capacity.error';
 import type { EventDetailsInterface } from '../interfaces/event-details.interface';
 
 @Injectable()
@@ -16,8 +17,18 @@ export class EventRepository {
     private readonly events: Repository<EventEntity>,
   ) {}
 
-  create(details: EventDetailsInterface): Promise<EventEntity> {
-    return this.events.save(this.events.create(this.eventValues(details)));
+  create(details: EventDetailsInterface, status?: EventStatusEnum): Promise<EventEntity> {
+    return this.events.save(this.events.create({ ...this.eventValues(details), status }));
+  }
+
+  createForMerchant(merchantId: string, details: EventDetailsInterface): Promise<EventEntity> {
+    return this.events.save(
+      this.events.create({
+        ...this.eventValues(details),
+        status: EventStatusEnum.Pending,
+        merchantId,
+      }),
+    );
   }
 
   findById(id: string): Promise<EventEntity | null> {
@@ -32,31 +43,139 @@ export class EventRepository {
     });
   }
 
-  updateDetails(id: string, details: EventDetailsInterface): Promise<boolean> {
+  findForMerchant(merchantId: string, id: string): Promise<EventEntity | null> {
+    return this.events.findOneBy({ id, merchantId });
+  }
+
+  listForMerchant(merchantId: string, limit: number, offset: number): Promise<EventEntity[]> {
+    return this.events.find({
+      where: { merchantId },
+      order: { startsAt: 'ASC', id: 'ASC' },
+      take: limit,
+      skip: offset,
+    });
+  }
+
+  findForModeration(id: string): Promise<EventEntity | null> {
+    return this.events
+      .createQueryBuilder('event')
+      .addSelect('event.merchantId')
+      .where('event.id = :id', { id })
+      .getOne();
+  }
+
+  listForModeration(
+    limit: number,
+    offset: number,
+    status?: EventStatusEnum,
+  ): Promise<EventEntity[]> {
+    const query = this.events.createQueryBuilder('event').addSelect('event.merchantId');
+    if (status !== undefined) {
+      query.where('event.status = :status', { status });
+    }
+    return query
+      .orderBy('event.startsAt', 'ASC')
+      .addOrderBy('event.id', 'ASC')
+      .take(limit)
+      .skip(offset)
+      .getMany();
+  }
+
+  findPublishedById(id: string): Promise<EventEntity | null> {
+    return this.events.findOneBy({ id, status: EventStatusEnum.Published });
+  }
+
+  listPublished(search: string | undefined, limit: number, offset: number): Promise<EventEntity[]> {
+    const query = this.events
+      .createQueryBuilder('event')
+      .where('event.status = :status', { status: EventStatusEnum.Published });
+    if (search) {
+      const pattern = '%' + search.replace(/[\\%_]/g, '\\$&') + '%';
+      query.andWhere(
+        new Brackets((match) => {
+          match
+            .where('event.name ILIKE :pattern')
+            .orWhere('event.description ILIKE :pattern')
+            .orWhere('event.venueName ILIKE :pattern')
+            .orWhere('event.city ILIKE :pattern')
+            .orWhere('event.address ILIKE :pattern');
+        }),
+        { pattern },
+      );
+    }
+    return query
+      .orderBy('event.startsAt', 'ASC')
+      .addOrderBy('event.id', 'ASC')
+      .take(limit)
+      .skip(offset)
+      .getMany();
+  }
+
+  updateDetails(
+    id: string,
+    details: Partial<EventDetailsInterface>,
+    status?: EventStatusEnum,
+  ): Promise<boolean> {
+    return this.updateEvent({ id }, details, status);
+  }
+
+  updateForMerchant(
+    merchantId: string,
+    id: string,
+    details: Partial<EventDetailsInterface>,
+  ): Promise<boolean> {
+    return this.updateEvent({ id, merchantId }, details, EventStatusEnum.Pending);
+  }
+
+  private updateEvent(
+    where: FindOptionsWhere<EventEntity>,
+    details: Partial<EventDetailsInterface>,
+    status?: EventStatusEnum,
+  ): Promise<boolean> {
     return this.events.manager.transaction(async (manager) => {
       const events = manager.getRepository(EventEntity);
-      const event = await events.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      const event = await events.findOne({ where, lock: { mode: 'pessimistic_write' } });
       if (!event) {
         return false;
       }
 
       if (details.capacity != null && details.capacity !== event.capacity) {
         const attendeeCount = await manager.getRepository(EventAttendeeEntity).countBy({
-          eventId: id,
+          eventId: event.id,
           status: EventAttendanceStatusEnum.Attending,
         });
         if (details.capacity < attendeeCount) {
-          throw new Error('Event capacity cannot be lower than the number of attendees');
+          throw new EventCapacityError(
+            'Event capacity cannot be lower than the number of attendees',
+          );
         }
       }
 
-      await events.update({ id }, this.eventValues(details));
+      await events.update(where, { ...this.eventValues(details), status });
       return true;
     });
   }
 
   async setStatus(id: string, status: EventStatusEnum): Promise<boolean> {
-    const { affected } = await this.events.update({ id }, { status });
+    const { affected } = await this.events.update({ id, deletedAt: IsNull() }, { status });
+    return affected === 1;
+  }
+
+  async approveMerchantEvent(id: string): Promise<boolean> {
+    const { affected } = await this.events.update(
+      { id, merchantId: Not(IsNull()), status: EventStatusEnum.Pending, deletedAt: IsNull() },
+      { status: EventStatusEnum.Published },
+    );
+    return affected === 1;
+  }
+
+  async remove(id: string): Promise<boolean> {
+    const { affected } = await this.events.softDelete({ id, deletedAt: IsNull() });
+    return affected === 1;
+  }
+
+  async removeForMerchant(merchantId: string, id: string): Promise<boolean> {
+    const { affected } = await this.events.softDelete({ id, merchantId, deletedAt: IsNull() });
     return affected === 1;
   }
 
@@ -84,7 +203,7 @@ export class EventRepository {
       .andWhere('event.status = :status', { status: EventStatusEnum.Published });
   }
 
-  private eventValues(details: EventDetailsInterface) {
+  private eventValues(details: Partial<EventDetailsInterface>) {
     return {
       name: details.name,
       description: details.description,

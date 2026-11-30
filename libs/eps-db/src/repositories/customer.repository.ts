@@ -4,8 +4,12 @@ import { EntityManager, Repository } from 'typeorm';
 import { CustomerEventHistoryEntity } from '../entities/customer-event-history.entity';
 import { CustomerEventEntity } from '../entities/customer-event.entity';
 import { CustomerEntity } from '../entities/customer.entity';
+import { EventEntity } from '../entities/event.entity';
 import { CustomerEventActionEnum } from '../enums/customer-event-action.enum';
+import { EventStatusEnum } from '../enums/event-status.enum';
+import type { CreateAccountInputInterface } from '../interfaces/create-account-input.interface';
 import type { CreateCustomerInputInterface } from '../interfaces/create-customer-input.interface';
+import { assignCustomerEvents } from './assign-customer-events.utils';
 import { normalizeEmail } from './normalize-email.utils';
 
 @Injectable()
@@ -21,15 +25,21 @@ export class CustomerRepository {
       throw new Error('A customer must have at least one event');
     }
 
+    return this.customers.manager.transaction((manager) =>
+      this.saveCustomer(manager, input, eventIds, input.actorUserId),
+    );
+  }
+
+  createForPublishedEvent(
+    input: CreateAccountInputInterface,
+    eventId: string,
+  ): Promise<CustomerEntity | null> {
     return this.customers.manager.transaction(async (manager) => {
-      const customers = manager.getRepository(CustomerEntity);
-      const customer = await customers.save({
-        email: normalizeEmail(input.email),
-        displayName: input.displayName,
-        passwordHash: input.passwordHash,
+      const event = await manager.getRepository(EventEntity).findOne({
+        where: { id: eventId, status: EventStatusEnum.Published },
+        lock: { mode: 'pessimistic_read' },
       });
-      await this.assignEvents(manager, customer.id, eventIds, input.actorUserId ?? null);
-      return customers.findOneByOrFail({ id: customer.id });
+      return event ? this.saveCustomer(manager, input, [event.id]) : null;
     });
   }
 
@@ -51,6 +61,29 @@ export class CustomerRepository {
       .getOne();
   }
 
+  findForPasswordChange(id: string, sessionVersion: number): Promise<CustomerEntity | null> {
+    return this.customers
+      .createQueryBuilder('customer')
+      .addSelect('customer.passwordHash')
+      .where(
+        'customer.id = :id AND customer.isActive = TRUE AND customer.sessionVersion = :sessionVersion',
+        { id, sessionVersion },
+      )
+      .getOne();
+  }
+
+  async updateDisplayName(
+    id: string,
+    sessionVersion: number,
+    displayName: string,
+  ): Promise<boolean> {
+    const { affected } = await this.customers.update(
+      { id, sessionVersion, isActive: true },
+      { displayName },
+    );
+    return affected === 1;
+  }
+
   listForEvent(eventId: string, limit = 100, offset = 0): Promise<CustomerEntity[]> {
     return this.customers
       .createQueryBuilder('customer')
@@ -63,9 +96,9 @@ export class CustomerRepository {
       .getMany();
   }
 
-  async setPassword(id: string, passwordHash: string): Promise<boolean> {
+  async setPassword(id: string, passwordHash: string, sessionVersion?: number): Promise<boolean> {
     const { affected } = await this.customers.update(
-      { id },
+      sessionVersion === undefined ? { id } : { id, sessionVersion, isActive: true },
       {
         passwordHash,
         sessionVersion: () => '"session_version" + 1',
@@ -85,8 +118,12 @@ export class CustomerRepository {
     return affected === 1;
   }
 
-  async revokeSessions(id: string): Promise<boolean> {
-    const { affected } = await this.customers.increment({ id }, 'sessionVersion', 1);
+  async revokeSessions(id: string, sessionVersion?: number): Promise<boolean> {
+    const { affected } = await this.customers.increment(
+      sessionVersion === undefined ? { id } : { id, sessionVersion, isActive: true },
+      'sessionVersion',
+      1,
+    );
     return affected === 1;
   }
 
@@ -105,7 +142,7 @@ export class CustomerRepository {
         return false;
       }
 
-      await this.assignEvents(manager, customerId, [eventId], actorUserId);
+      await assignCustomerEvents(manager, customerId, [eventId], actorUserId);
       return true;
     });
   }
@@ -147,20 +184,19 @@ export class CustomerRepository {
     });
   }
 
-  private async assignEvents(
+  private async saveCustomer(
     manager: EntityManager,
-    customerId: string,
+    input: CreateAccountInputInterface,
     eventIds: string[],
-    actorUserId: string | null,
-  ): Promise<void> {
-    const assignments = eventIds.map((eventId) => ({ customerId, eventId }));
-    await manager.getRepository(CustomerEventEntity).insert(assignments);
-    await manager.getRepository(CustomerEventHistoryEntity).insert(
-      assignments.map((assignment) => ({
-        ...assignment,
-        actorUserId,
-        action: CustomerEventActionEnum.Assigned,
-      })),
-    );
+    actorUserId?: string | null,
+  ): Promise<CustomerEntity> {
+    const customers = manager.getRepository(CustomerEntity);
+    const customer = await customers.save({
+      email: normalizeEmail(input.email),
+      displayName: input.displayName,
+      passwordHash: input.passwordHash,
+    });
+    await assignCustomerEvents(manager, customer.id, eventIds, actorUserId);
+    return customers.findOneByOrFail({ id: customer.id });
   }
 }

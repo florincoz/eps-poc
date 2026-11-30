@@ -7,6 +7,8 @@ export { EventAttendeeEntity } from './entities/event-attendee.entity';
 export { EventImageEntity } from './entities/event-image.entity';
 export { EventLikeEntity } from './entities/event-like.entity';
 export { EventEntity } from './entities/event.entity';
+export { MerchantEntity } from './entities/merchant.entity';
+export { MerchantRepository } from './repositories/merchant.repository';
 export { PermissionEntity } from './entities/permission.entity';
 export { RolePermissionEntity } from './entities/role-permissions.entity';
 export { RoleEntity } from './entities/role.entity';
@@ -28,7 +30,9 @@ export { EventAttendanceRepository } from './repositories/event-attendance.repos
 export { EventImageRepository } from './repositories/event-image.repository';
 export { EventLikeRepository } from './repositories/event-like.repository';
 export { EventRepository } from './repositories/event.repository';
+export { EventViewRepository } from './repositories/event-view.repository';
 export { PermissionRepository } from './repositories/permission.repository';
 export { RoleRepository } from './repositories/role.repository';
 export { UserLoginRepository } from './repositories/user-login.repository';
 export { UserRepository } from './repositories/user.repository';
+export { EventCapacityError } from './errors/event-capacity.error';

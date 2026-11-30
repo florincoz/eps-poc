@@ -2,20 +2,32 @@ import {
   Check,
   Column,
   CreateDateColumn,
+  DeleteDateColumn,
   Entity,
   Index,
+  JoinColumn,
+  ManyToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 import { EventStatusEnum } from '../enums/event-status.enum';
+import { MerchantEntity } from './merchant.entity';
 
 @Entity('events')
 @Check('ck_events_date_range', '"ends_at" IS NULL OR "ends_at" > "starts_at"')
 @Check('ck_events_capacity', '"capacity" IS NULL OR "capacity" > 0')
 @Index('idx_events_starts_at_id', ['startsAt', 'id'])
+@Index('idx_events_merchant_starts_at_id', ['merchantId', 'startsAt', 'id'])
 export class EventEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
+
+  @Column({ name: 'merchant_id', type: 'uuid', nullable: true, select: false })
+  merchantId?: string | null;
+
+  @ManyToOne(() => MerchantEntity, { nullable: true, onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'merchant_id', foreignKeyConstraintName: 'fk_events_merchant_id' })
+  merchant?: MerchantEntity | null;
 
   @Column({ type: 'varchar', length: 200 })
   name!: string;
@@ -66,4 +78,7 @@ export class EventEntity {
 
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt!: Date;
+
+  @DeleteDateColumn({ name: 'deleted_at', type: 'timestamptz', select: false })
+  deletedAt?: Date | null;
 }

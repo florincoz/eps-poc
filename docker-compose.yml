@@ -31,6 +31,8 @@ services:
         condition: service_healthy
     environment:
       <<: *database-environment
+      API_SESSION_SECRET: "${API_SESSION_SECRET:-}"
+      API_CORS_ORIGINS: "${API_CORS_ORIGINS:-}"
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       OPENAI_INFERENCE_MODEL: "${OPENAI_INFERENCE_MODEL:-}"
       OPENAI_EMBEDDING_MODEL: "${OPENAI_EMBEDDING_MODEL:-}"
@@ -48,6 +50,13 @@ services:
     build:
       context: .
       dockerfile: apps/dashboard-api/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *database-environment
+      DASHBOARD_SESSION_SECRET: "${DASHBOARD_SESSION_SECRET:-}"
+      DASHBOARD_CORS_ORIGINS: "${DASHBOARD_CORS_ORIGINS:-}"
     ports:
       - "127.0.0.1:3001:3001"
 
@@ -67,6 +76,8 @@ services:
         condition: service_healthy
     environment:
       <<: *database-environment
+      OFFICE_SESSION_SECRET: "${OFFICE_SESSION_SECRET:-}"
+      OFFICE_CORS_ORIGINS: "${OFFICE_CORS_ORIGINS:-}"
     ports:
       - "127.0.0.1:3002:3002"
 
