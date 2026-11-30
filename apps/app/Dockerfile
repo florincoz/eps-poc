@@ -11,3 +11,4 @@ RUN npm run build:app
 
 FROM nginx/nginx-unprivileged:stable-alpine
 COPY --from=build /workspace/apps/app/dist/ /usr/share/nginx/html/
+COPY apps/app/nginx.conf /etc/nginx/conf.d/default.conf

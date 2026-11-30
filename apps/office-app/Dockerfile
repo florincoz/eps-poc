@@ -11,3 +11,4 @@ RUN npm run build:office-app
 
 FROM nginx/nginx-unprivileged:stable-alpine
 COPY --from=build /workspace/apps/office-app/dist/ /usr/share/nginx/html/
+COPY apps/office-app/nginx.conf /etc/nginx/conf.d/default.conf
