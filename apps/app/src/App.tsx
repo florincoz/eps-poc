@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { platformName } from './brand';
 import { SearchIcon } from './components/Icons';
 import { SiteFooter } from './components/SiteFooter';
@@ -9,6 +10,8 @@ import { LandingPage } from './pages/landing/LandingPage';
 import { Link, useLocationPath } from './router/router';
 import { SessionProvider } from './session/SessionProvider';
 import { ToastProvider } from './toasts/ToastProvider';
+
+const NibiruTourPage = lazy(() => import('../../3d/nibiru/NibiruTourPage'));
 
 function CurrentPage() {
   const path = useLocationPath();
@@ -43,6 +46,14 @@ function CurrentPage() {
 }
 
 export function App() {
+  const [pathname, search = ''] = useLocationPath().split('?');
+  if (pathname === '/3d/nibiru' || pathname === '/3d/nibiru/') {
+    return (
+      <Suspense fallback={<main className="page-state" role="status">Loading the 3D tour…</main>}>
+        <NibiruTourPage key={search} search={search} />
+      </Suspense>
+    );
+  }
   return (
     <ToastProvider>
       <SessionProvider>

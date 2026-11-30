@@ -16,6 +16,10 @@ import { MerchantEntity } from './merchant.entity';
 @Entity('events')
 @Check('ck_events_date_range', '"ends_at" IS NULL OR "ends_at" > "starts_at"')
 @Check('ck_events_capacity', '"capacity" IS NULL OR "capacity" > 0')
+@Check(
+  'ck_events_render_3d_option',
+  '("render_3d_url" IS NULL OR NOT "render_3d_quote_requested") AND ("render_3d_quote_requested" OR "render_3d_quote_brief" IS NULL)',
+)
 @Index('idx_events_starts_at_id', ['startsAt', 'id'])
 @Index('idx_events_merchant_starts_at_id', ['merchantId', 'startsAt', 'id'])
 export class EventEntity {
@@ -64,6 +68,15 @@ export class EventEntity {
 
   @Column({ name: 'online_url', type: 'text', nullable: true })
   onlineUrl!: string | null;
+
+  @Column({ name: 'render_3d_url', type: 'varchar', length: 2048, nullable: true })
+  render3dUrl!: string | null;
+
+  @Column({ name: 'render_3d_quote_requested', type: 'boolean', default: false, select: false })
+  render3dQuoteRequested?: boolean;
+
+  @Column({ name: 'render_3d_quote_brief', type: 'text', nullable: true, select: false })
+  render3dQuoteBrief?: string | null;
 
   @Column({ type: 'integer', nullable: true })
   capacity!: number | null;

@@ -23,13 +23,15 @@ export function signOutOfficeUser(accessToken: string) {
 
 export function listModeratedEvents(
   accessToken: string,
-  status: EventStatus | null,
+  filter: EventStatus | 'quotes' | null,
   limit = 100,
   offset = 0,
 ) {
   const parameters = new URLSearchParams({ limit: String(limit), offset: String(offset) });
-  if (status) {
-    parameters.set('status', status);
+  if (filter === 'quotes') {
+    parameters.set('quoteRequests', 'true');
+  } else if (filter) {
+    parameters.set('status', filter);
   }
   return requestJson<ModeratedEventInterface[]>(`/events?${parameters}`, { accessToken });
 }

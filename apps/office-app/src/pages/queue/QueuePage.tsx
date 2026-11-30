@@ -11,7 +11,7 @@ import { useToast } from '../../toasts/ToastProvider';
 import { describePlace, formatEventDate } from '../../utils/event-format';
 import { describeModerationError } from '../../utils/moderation-errors';
 
-type StatusFilter = EventStatus | 'all';
+type StatusFilter = EventStatus | 'all' | 'quotes';
 
 const filters: { id: StatusFilter; label: string }[] = [
   { id: 'pending', label: 'Pending review' },
@@ -19,6 +19,7 @@ const filters: { id: StatusFilter; label: string }[] = [
   { id: 'draft', label: 'Drafts' },
   { id: 'cancelled', label: 'Cancelled' },
   { id: 'all', label: 'All events' },
+  { id: 'quotes', label: '3D quote requests' },
 ];
 
 function readFilter(location: string): StatusFilter {
@@ -80,12 +81,14 @@ export function QueuePage() {
     <div className="page">
       <header className="page__header">
         <div>
-          <p className="eyebrow">{isQueue ? 'Review queue' : 'Event catalog'}</p>
+          <p className="eyebrow">{isQueue ? 'Review queue' : filter === 'quotes' ? '3D quote requests' : 'Event catalog'}</p>
           <h1 className="display display--page">
             {isQueue ? (
               <>
                 Events <em>waiting for you</em>
               </>
+            ) : filter === 'quotes' ? (
+              <>Events requesting a <em>3D render</em></>
             ) : (
               <>
                 Every event, <em>every organizer</em>
@@ -135,8 +138,8 @@ export function QueuePage() {
       )}
 
       {!error && events?.length === 0 && (
-        <EmptyState icon={<InboxIcon />} title={isQueue ? 'Inbox zero' : 'No events here'}>
-          <p>{isQueue ? 'Every submitted event has been reviewed. New submissions will appear here.' : 'No events have this status right now.'}</p>
+        <EmptyState icon={<InboxIcon />} title={isQueue ? 'Inbox zero' : filter === 'quotes' ? 'No 3D quote requests' : 'No events here'}>
+          <p>{isQueue ? 'Every submitted event has been reviewed. New submissions will appear here.' : filter === 'quotes' ? 'Organizer requests for 3D renders will appear here.' : 'No events have this status right now.'}</p>
         </EmptyState>
       )}
 
@@ -147,6 +150,7 @@ export function QueuePage() {
               <CoverThumb image={event.coverImage} seed={event.id} className="event-row__cover" />
               <Link to={`/events/${event.id}`} className="event-row__main">
                 <strong className="event-row__name">{event.name}</strong>
+                {event.render3dQuoteRequested && <span className="event-row__meta">3D quote requested</span>}
                 <span className="event-row__meta">
                   {formatEventDate(event)} · {describePlace(event)}
                 </span>

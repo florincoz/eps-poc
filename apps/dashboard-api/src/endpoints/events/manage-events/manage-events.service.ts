@@ -119,6 +119,9 @@ export class ManageEventsService {
     if (isDatabaseError(error, '23514', 'ck_events_date_range')) {
       throw new BadRequestException('endsAt must be later than startsAt');
     }
+    if (isDatabaseError(error, '23514', 'ck_events_render_3d_option')) {
+      throw new BadRequestException('Choose either a 3D render link or a quote request. Include a brief only with a quote request.');
+    }
     throw error;
   }
 }

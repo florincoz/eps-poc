@@ -10,5 +10,8 @@ export interface EventInputInterface {
   postalCode: string | null;
   countryCode: string | null;
   onlineUrl: string | null;
+  render3dUrl: string | null;
+  render3dQuoteRequested: boolean;
+  render3dQuoteBrief: string | null;
   capacity: number | null;
 }

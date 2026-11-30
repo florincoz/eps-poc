@@ -6,6 +6,7 @@ RUN npm ci --no-audit --no-fund
 
 COPY tsconfig.frontend.json ./
 COPY apps/app ./apps/app
+COPY apps/3d/nibiru ./apps/3d/nibiru
 COPY libs ./libs
 RUN npm run build:app
 

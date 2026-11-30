@@ -37,6 +37,7 @@ const demoEvents = [
     endsAt: atSummer('2027-08-23', '04:00'),
     venueName: 'Nibiru festival grounds',
     countryCode: 'RO',
+    render3dUrl: '/3d/nibiru',
     images: [
       ['photo-1540039155733-5bb30b53aa14', 'Festival crowd raising hands under purple stage lights'],
       ['photo-1429514513361-8fa32282fd5f', 'Blue lasers sweeping over a dancing crowd'],
@@ -401,6 +402,13 @@ async function seedMerchantEvents() {
         });
       }
       console.log(`Created ${details.name}`);
+    } else if (details.render3dUrl && !event.render3dUrl && !event.render3dQuoteRequested) {
+      await call(merchantApi, `/events/${event.id}`, {
+        method: 'PATCH',
+        token,
+        body: { render3dUrl: details.render3dUrl },
+      });
+      console.log(`Linked the 3D tour to ${details.name}`);
     }
     ids[key] = event.id;
   }

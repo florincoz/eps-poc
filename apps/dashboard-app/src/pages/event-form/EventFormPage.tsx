@@ -197,6 +197,44 @@ export function EventFormPage({ eventId }: { eventId?: string }) {
           </section>
 
           <section className="form-card">
+            <h2 className="panel-title">3D experience</h2>
+            <div className="field">
+              <label className="field__label" htmlFor="event-render-3d-option">3D render</label>
+              <select
+                id="event-render-3d-option"
+                className="input"
+                value={values.render3dOption}
+                onChange={(changeEvent) => updateField('render3dOption', changeEvent.target.value)}
+              >
+                <option value="">No 3D render</option>
+                <option value="link">Link to a 3D render</option>
+                <option value="quote">Request a 3D render quote from EPS</option>
+              </select>
+            </div>
+            {values.render3dOption === 'link' && (
+              <>
+                {field('render3dUrl', '3D render link', { required: true, maxLength: 2048, placeholder: 'https://', autoComplete: 'url' })}
+                <p className="field__hint">Guests can open this link from the event’s See in 3D button.</p>
+              </>
+            )}
+            {values.render3dOption === 'quote' && (
+              <div className="field">
+                <label className="field__label" htmlFor="event-render-3d-brief">Project brief (optional)</label>
+                <textarea
+                  id="event-render-3d-brief"
+                  className="input input--textarea"
+                  rows={4}
+                  maxLength={2000}
+                  placeholder="Which areas should guests be able to explore?"
+                  value={values.render3dQuoteBrief}
+                  onChange={(changeEvent) => updateField('render3dQuoteBrief', changeEvent.target.value)}
+                />
+                <p className="field__hint">The EPS office receives your request and can follow up by email.</p>
+              </div>
+            )}
+          </section>
+
+          <section className="form-card">
             <h2 className="panel-title">Guest list</h2>
             {field('capacity', 'Capacity', { type: 'number', min: 1, step: 1, placeholder: 'Leave empty for an open guest list' })}
             <p className="field__hint">Guests see how many spots are left and get a clear message once it is full.</p>

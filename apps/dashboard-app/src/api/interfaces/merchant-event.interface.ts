@@ -15,6 +15,9 @@ export interface MerchantEventInterface {
   postalCode: string | null;
   countryCode: string | null;
   onlineUrl: string | null;
+  render3dUrl: string | null;
+  render3dQuoteRequested: boolean;
+  render3dQuoteBrief?: string | null;
   capacity: number | null;
   status: EventStatus;
   createdAt: string;

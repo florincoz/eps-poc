@@ -8,8 +8,8 @@ export class ModerateEventsService {
     private readonly views: EventViewRepository,
   ) {}
 
-  async list(limit: number, offset: number, status?: EventStatusEnum) {
-    return this.views.withCovers(await this.events.listForModeration(limit, offset, status));
+  async list(limit: number, offset: number, status?: EventStatusEnum, quoteRequestsOnly = false) {
+    return this.views.withCovers(await this.events.listForModeration(limit, offset, status, quoteRequestsOnly));
   }
 
   async find(eventId: string) {
@@ -17,7 +17,8 @@ export class ModerateEventsService {
     if (!event) {
       throw new NotFoundException('Event not found');
     }
-    return this.views.withDetails(event);
+    const { merchant, ...details } = event;
+    return { ...await this.views.withDetails(details), organizerEmail: merchant?.email ?? null };
   }
 
   async approve(eventId: string): Promise<void> {

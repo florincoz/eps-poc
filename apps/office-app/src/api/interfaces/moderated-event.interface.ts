@@ -16,6 +16,8 @@ export interface ModeratedEventInterface {
   postalCode: string | null;
   countryCode: string | null;
   onlineUrl: string | null;
+  render3dUrl: string | null;
+  render3dQuoteRequested: boolean;
   capacity: number | null;
   status: EventStatus;
   createdAt: string;

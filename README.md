@@ -34,6 +34,12 @@ The platform name, the festivals it credits, and the featured event live in each
 
 To fill an empty database with demo events, start the three APIs, create an office administrator, and run `node --env-file=.env scripts/seed-demo-events.mjs`. The script creates an organizer, 19 events with photos, approves them through the office API, and adds guests with reserved spots and likes. The Nibiru and Beach, Please! listings use placeholder dates, venues and copy. It prints the demo guest account it creates; the passwords are in the script. Smart search ranks by meaning when `OPENAI_API_KEY` and `VOYAGE_API_KEY` are set; otherwise it falls back to keyword matching.
 
+### 3D event experiences
+
+Organizers can add a 3D render link or request an EPS quote when creating or editing an event. The office **3D quote requests** tab shows requests and their optional briefs, with a link to email the organizer. Published events with a render link show **See in 3D** on the guest site.
+
+The demo seed links **Nibiru Festival 2027** to `/3d/nibiru`. The guest app also serves that route directly. Its source is in `apps/3d/nibiru`. Walk with WASD or the touch arrows, drag to look, and select a destination to see the route or start a guided walk. The scene is an illustrative reconstruction based on the [official Nibiru map](https://nibiru.net/en/map).
+
 The analytics pages chart with Recharts. To give them history on a local demo database, run `ANALYTICS_DEMO=1 node --env-file=.env scripts/seed-demo-analytics.mjs` after the event seed. It backdates tracking and adds about eight weeks of synthetic browsing, searches, reservations and likes, ten past "Jazz in the Attic" editions so forecasts have comparable events, and two festival organizer accounts. Then run `ANALYTICS_DEMO=1 node --env-file=.env scripts/seed-demo-revenue.mjs` to record synthetic ticket sales and refunds through the office billing API. Both scripts refuse to run without `ANALYTICS_DEMO=1`.
 
 ## Database

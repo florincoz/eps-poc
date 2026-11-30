@@ -162,6 +162,27 @@ export function EventDetailPage({ eventId }: { eventId: string }) {
         <span>{statusExplanations[event.status]}</span>
       </div>
 
+      {(event.render3dUrl || event.render3dQuoteRequested) && (
+        <section className="panel">
+          <h2 className="panel-title">3D experience</h2>
+          {event.render3dUrl ? (
+            <a
+              className="button button--quiet"
+              href={event.render3dUrl === '/3d/nibiru' ? `${customerAppUrl}${event.render3dUrl}` : event.render3dUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <ArrowUpRightIcon /> Open 3D render
+            </a>
+          ) : (
+            <>
+              <p>Quote requested from EPS.</p>
+              {event.render3dQuoteBrief && <p className="detail-description">{event.render3dQuoteBrief}</p>}
+            </>
+          )}
+        </section>
+      )}
+
       <div className="stat-row">
         <div className="stat-card">
           <span className="stat-card__label">

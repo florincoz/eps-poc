@@ -45,14 +45,14 @@ export class EventRepository {
 
   findForMerchant(merchantId: string, id: string): Promise<EventEntity | null> {
     return this.events.createQueryBuilder('event')
-      .addSelect('event.category')
+      .addSelect(['event.category', 'event.render3dQuoteRequested', 'event.render3dQuoteBrief'])
       .where('event.id = :id AND event.merchantId = :merchantId', { id, merchantId })
       .getOne();
   }
 
   listForMerchant(merchantId: string, limit: number, offset: number): Promise<EventEntity[]> {
     return this.events.createQueryBuilder('event')
-      .addSelect('event.category')
+      .addSelect(['event.category', 'event.render3dQuoteRequested'])
       .where('event.merchantId = :merchantId', { merchantId })
       .orderBy('event.startsAt', 'ASC')
       .addOrderBy('event.id', 'ASC')
@@ -64,7 +64,8 @@ export class EventRepository {
   findForModeration(id: string): Promise<EventEntity | null> {
     return this.events
       .createQueryBuilder('event')
-      .addSelect('event.merchantId')
+      .leftJoin('event.merchant', 'merchant', 'event.render3dQuoteRequested = TRUE')
+      .addSelect(['event.merchantId', 'event.render3dQuoteRequested', 'event.render3dQuoteBrief', 'merchant.id', 'merchant.email'])
       .where('event.id = :id', { id })
       .getOne();
   }
@@ -73,10 +74,15 @@ export class EventRepository {
     limit: number,
     offset: number,
     status?: EventStatusEnum,
+    quoteRequestsOnly = false,
   ): Promise<EventEntity[]> {
-    const query = this.events.createQueryBuilder('event').addSelect('event.merchantId');
+    const query = this.events.createQueryBuilder('event')
+      .addSelect(['event.merchantId', 'event.render3dQuoteRequested']);
     if (status !== undefined) {
       query.where('event.status = :status', { status });
+    }
+    if (quoteRequestsOnly) {
+      query.andWhere('event.render3dQuoteRequested = TRUE');
     }
     return query
       .orderBy('event.startsAt', 'ASC')
@@ -227,6 +233,9 @@ export class EventRepository {
       postalCode: details.postalCode,
       countryCode: details.countryCode?.trim().toUpperCase() ?? details.countryCode,
       onlineUrl: details.onlineUrl,
+      render3dUrl: details.render3dUrl,
+      render3dQuoteRequested: details.render3dQuoteRequested,
+      render3dQuoteBrief: details.render3dQuoteBrief,
       capacity: details.capacity,
     };
   }

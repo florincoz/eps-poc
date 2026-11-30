@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsISO8601,
   IsInt,
   IsOptional,
@@ -81,6 +82,23 @@ export class CreateEventDto {
   @IsUrl({ protocols: ['http', 'https'], require_protocol: true }, {})
   @MaxLength(2048)
   onlineUrl?: string | null;
+
+  @IsOptional()
+  @Transform(trimText)
+  @ValidateIf((_object, value: unknown) => value !== '/3d/nibiru')
+  @IsUrl({ protocols: ['http', 'https'], require_protocol: true, disallow_auth: true })
+  @MaxLength(2048)
+  render3dUrl?: string | null;
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsBoolean()
+  render3dQuoteRequested?: boolean;
+
+  @IsOptional()
+  @Transform(trimText)
+  @IsString()
+  @MaxLength(2000)
+  render3dQuoteBrief?: string | null;
 
   @IsOptional()
   @IsInt()

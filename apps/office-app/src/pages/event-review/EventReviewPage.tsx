@@ -182,6 +182,33 @@ export function EventReviewPage({ eventId }: { eventId: string }) {
         </span>
       </div>
 
+      {(event.render3dUrl || event.render3dQuoteRequested) && (
+        <section className="panel">
+          <h2 className="panel-title">3D experience</h2>
+          {event.render3dQuoteRequested && (
+            <>
+              <p>Organizer requested a 3D render quote from EPS.</p>
+              {event.render3dQuoteBrief && <p className="detail-description">{event.render3dQuoteBrief}</p>}
+              {event.organizerEmail && (
+                <a className="button button--ghost" href={`mailto:${encodeURIComponent(event.organizerEmail)}?subject=${encodeURIComponent(`3D render quote for ${event.name}`)}`}>
+                  Email organizer
+                </a>
+              )}
+            </>
+          )}
+          {event.render3dUrl && (
+            <a
+              className="button button--ghost"
+              href={event.render3dUrl === '/3d/nibiru' ? `${customerAppUrl}${event.render3dUrl}` : event.render3dUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <ArrowUpRightIcon /> Open 3D render
+            </a>
+          )}
+        </section>
+      )}
+
       <div className="stat-row">
         <div className="stat-card">
           <span className="stat-card__label">

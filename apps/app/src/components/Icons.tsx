@@ -51,6 +51,12 @@ export const ArrowUpRightIcon = () => (
   </Icon>
 );
 
+export const CubeIcon = () => (
+  <Icon>
+    <path d="M12 3.5 20 8v8l-8 4.5L4 16V8l8-4.5ZM4 8l8 4.5L20 8M12 12.5v8" />
+  </Icon>
+);
+
 export const CalendarIcon = () => (
   <Icon>
     <rect x="3.5" y="5" width="17" height="15.5" rx="3" />

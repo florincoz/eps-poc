@@ -14,6 +14,9 @@ export const emptyEventFormValues = {
   postalCode: '',
   countryCode: '',
   onlineUrl: '',
+  render3dOption: '',
+  render3dUrl: '',
+  render3dQuoteBrief: '',
   capacity: '',
 };
 
@@ -32,6 +35,9 @@ export function formValuesFromEvent(event: MerchantEventInterface): EventFormVal
     postalCode: event.postalCode ?? '',
     countryCode: event.countryCode ?? '',
     onlineUrl: event.onlineUrl ?? '',
+    render3dOption: event.render3dUrl ? 'link' : event.render3dQuoteRequested ? 'quote' : '',
+    render3dUrl: event.render3dUrl ?? '',
+    render3dQuoteBrief: event.render3dQuoteBrief ?? '',
     capacity: event.capacity === null ? '' : String(event.capacity),
   };
 }
@@ -57,6 +63,12 @@ export function validateEventForm(values: EventFormValues): string | null {
   if (values.onlineUrl.trim() && !/^https?:\/\/\S+$/i.test(values.onlineUrl.trim())) {
     return 'The online link must start with http:// or https://.';
   }
+  if (values.render3dOption === 'link') {
+    const renderUrl = values.render3dUrl.trim();
+    if (renderUrl !== '/3d/nibiru' && !/^https?:\/\/\S+$/i.test(renderUrl)) {
+      return 'Enter a link to your 3D render starting with http:// or https://.';
+    }
+  }
   if (values.capacity && (!Number.isInteger(Number(values.capacity)) || Number(values.capacity) < 1)) {
     return 'Capacity must be a whole number of at least 1, or empty for an open guest list.';
   }
@@ -76,6 +88,9 @@ export function toEventInput(values: EventFormValues): EventInputInterface {
     postalCode: optionalText(values.postalCode),
     countryCode: optionalText(values.countryCode)?.toUpperCase() ?? null,
     onlineUrl: optionalText(values.onlineUrl),
+    render3dUrl: values.render3dOption === 'link' ? optionalText(values.render3dUrl) : null,
+    render3dQuoteRequested: values.render3dOption === 'quote',
+    render3dQuoteBrief: values.render3dOption === 'quote' ? optionalText(values.render3dQuoteBrief) : null,
     capacity: values.capacity ? Number(values.capacity) : null,
   };
 }

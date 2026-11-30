@@ -19,7 +19,7 @@ export class EventsController {
   @Get()
   @RequireOfficePermission('events.read')
   list(@Query() query: ListEventsDto) {
-    return this.events.list(query.limit, query.offset, query.status);
+    return this.events.list(query.limit, query.offset, query.status, query.quoteRequests === 'true');
   }
 
   @Get(':eventId')

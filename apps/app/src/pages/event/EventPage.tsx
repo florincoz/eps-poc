@@ -5,6 +5,7 @@ import {
   ArrowLeftIcon,
   ArrowUpRightIcon,
   CalendarIcon,
+  CubeIcon,
   DownloadIcon,
   GlobeIcon,
   PinIcon,
@@ -184,6 +185,15 @@ export function EventPage({ eventId }: { eventId: string }) {
               </ul>
 
               <div className="event-hero__actions">
+                {event.render3dUrl === '/3d/nibiru' ? (
+                  <Link to={`/3d/nibiru?event=${encodeURIComponent(event.id)}`} className="button button--primary">
+                    <CubeIcon /> See in 3D
+                  </Link>
+                ) : event.render3dUrl && /^https?:\/\//i.test(event.render3dUrl) && (
+                  <a href={event.render3dUrl} className="button button--primary" target="_blank" rel="noreferrer">
+                    <CubeIcon /> See in 3D
+                  </a>
+                )}
                 <button type="button" className="button button--ghost" onClick={() => downloadCalendarFile(event, pageUrl)}>
                   <DownloadIcon /> Add to calendar
                 </button>
