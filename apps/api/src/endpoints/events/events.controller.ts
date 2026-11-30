@@ -14,6 +14,8 @@ import {
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { CurrentCustomer } from '../../common/authentication/current-account.decorators';
 import { CustomerAuthGuard } from '../../common/authentication/customer-auth.guard';
+import { AnalyticsRequest } from '../analytics/analytics-request.decorator';
+import type { AnalyticsRequestInterface } from '../analytics/interfaces/analytics-request.interface';
 import { SearchEventsDto } from './dtos/search-events.dto';
 import { UpdateAttendanceDto } from './dtos/update-attendance.dto';
 import { EventCatalogService } from './event-catalog/event-catalog.service';
@@ -28,13 +30,16 @@ export class EventsController {
 
   @Get()
   @UseGuards(ThrottlerGuard)
-  list(@Query() query: SearchEventsDto) {
-    return this.catalog.listPublic(query.q, query.limit, query.offset);
+  list(@Query() query: SearchEventsDto, @AnalyticsRequest() tracking: AnalyticsRequestInterface) {
+    return this.catalog.listPublic(query, tracking);
   }
 
   @Get(':eventId')
-  find(@Param('eventId', ParseUUIDPipe) eventId: string) {
-    return this.catalog.findPublic(eventId);
+  find(
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @AnalyticsRequest() tracking: AnalyticsRequestInterface,
+  ) {
+    return this.catalog.findPublic(eventId, tracking);
   }
 
   @Get(':eventId/attendance')
@@ -52,8 +57,9 @@ export class EventsController {
     @Param('eventId', ParseUUIDPipe) eventId: string,
     @CurrentCustomer() customer: SessionAccountInterface,
     @Body() input: UpdateAttendanceDto,
+    @AnalyticsRequest() tracking: AnalyticsRequestInterface,
   ) {
-    return this.participation.updateAttendance(eventId, customer.id, input.status);
+    return this.participation.updateAttendance(eventId, customer.id, input.status, tracking);
   }
 
   @Put(':eventId/like')
@@ -62,8 +68,9 @@ export class EventsController {
   like(
     @Param('eventId', ParseUUIDPipe) eventId: string,
     @CurrentCustomer() customer: SessionAccountInterface,
+    @AnalyticsRequest() tracking: AnalyticsRequestInterface,
   ) {
-    return this.participation.like(eventId, customer.id);
+    return this.participation.like(eventId, customer.id, tracking);
   }
 
   @Delete(':eventId/like')
@@ -72,7 +79,8 @@ export class EventsController {
   unlike(
     @Param('eventId', ParseUUIDPipe) eventId: string,
     @CurrentCustomer() customer: SessionAccountInterface,
+    @AnalyticsRequest() tracking: AnalyticsRequestInterface,
   ) {
-    return this.participation.unlike(eventId, customer.id);
+    return this.participation.unlike(eventId, customer.id, tracking);
   }
 }

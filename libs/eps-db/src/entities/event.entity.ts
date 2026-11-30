@@ -53,6 +53,9 @@ export class EventEntity {
   @Column({ type: 'varchar', length: 100, nullable: true })
   city!: string | null;
 
+  @Column({ type: 'varchar', length: 100, nullable: true, select: false })
+  category?: string | null;
+
   @Column({ name: 'postal_code', type: 'varchar', length: 32, nullable: true })
   postalCode!: string | null;
 

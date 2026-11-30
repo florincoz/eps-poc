@@ -60,29 +60,42 @@ export class EventAttendanceRepository {
     eventId: string,
     customerId: string,
     status: EventAttendanceStatusEnum,
+    transaction?: EntityManager,
   ): Promise<boolean> {
-    return this.attendance.manager.transaction(async (manager) => {
-      // Lock the customer before the event, as customer assignments do.
-      const customer = await manager.getRepository(CustomerEntity).findOne({
-        where: { id: customerId, isActive: true },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!customer) {
-        return false;
-      }
-      const event = await manager.getRepository(EventEntity).findOne({
-        where: { id: eventId, status: EventStatusEnum.Published },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!event) {
-        return false;
-      }
-      if (!(await manager.getRepository(CustomerEventEntity).existsBy({ eventId, customerId }))) {
-        await assignCustomerEvents(manager, customerId, [eventId]);
-      }
-      await this.saveResponse(manager, event, customerId, status);
-      return true;
+    if (transaction) {
+      return this.respond(transaction, eventId, customerId, status);
+    }
+    return this.attendance.manager.transaction(
+      (manager) => this.respond(manager, eventId, customerId, status),
+    );
+  }
+
+  private async respond(
+    manager: EntityManager,
+    eventId: string,
+    customerId: string,
+    status: EventAttendanceStatusEnum,
+  ): Promise<boolean> {
+    // Lock the customer before the event, as customer assignments do.
+    const customer = await manager.getRepository(CustomerEntity).findOne({
+      where: { id: customerId, isActive: true },
+      lock: { mode: 'pessimistic_write' },
     });
+    if (!customer) {
+      return false;
+    }
+    const event = await manager.getRepository(EventEntity).findOne({
+      where: { id: eventId, status: EventStatusEnum.Published },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!event) {
+      return false;
+    }
+    if (!(await manager.getRepository(CustomerEventEntity).existsBy({ eventId, customerId }))) {
+      await assignCustomerEvents(manager, customerId, [eventId]);
+    }
+    await this.saveResponse(manager, event, customerId, status);
+    return true;
   }
 
   private async saveResponse(

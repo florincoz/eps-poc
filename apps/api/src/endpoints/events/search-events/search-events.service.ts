@@ -24,7 +24,7 @@ export class SearchEventsService {
     private readonly reranker: VoyageRerankerService,
   ) {}
 
-  async search(query: string, limit: number, offset: number): Promise<EventEntity[]> {
+  async search(query: string, offset: number): Promise<EventEntity[]> {
     if (offset >= maximumRankedEvents) {
       return [];
     }
@@ -42,11 +42,10 @@ export class SearchEventsService {
       ordered.map((candidate) => candidate.eventId),
     );
     const byId = new Map(events.map((event) => [event.id, event]));
-    const published = ordered.flatMap(({ eventId }) => {
+    return ordered.flatMap(({ eventId }) => {
       const event = byId.get(eventId);
       return event ? [event] : [];
     });
-    return published.slice(offset, offset + limit);
   }
 
   private async findSemanticCandidates(query: string): Promise<EventSearchCandidateInterface[]> {

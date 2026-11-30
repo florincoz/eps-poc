@@ -24,6 +24,7 @@ export type { CreateCustomerInputInterface } from './interfaces/create-customer-
 export type { EventDetailsInterface } from './interfaces/event-details.interface';
 export type { EventImageInputInterface } from './interfaces/event-image-input.interface';
 export type { LoginAttemptInputInterface } from './interfaces/login-attempt-input.interface';
+export { AnalyticsCaptureRepository } from './repositories/analytics-capture.repository';
 export { CustomerEventHistoryRepository } from './repositories/customer-event-history.repository';
 export { CustomerLoginHistoryRepository } from './repositories/customer-login-history.repository';
 export { CustomerRepository } from './repositories/customer.repository';

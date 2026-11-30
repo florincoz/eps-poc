@@ -14,7 +14,7 @@ Proof-of-concept monorepo with NestJS APIs and React frontends built with Vite.
 | `apps/office-app` | Office frontend | 5175 | `npm run dev:office-app` |
 | `apps/billing-api` | Billing API | 3003 | `npm run dev:billing-api` |
 
-`libs/common` holds shared HTTP and authentication code. `libs/eps-db/src` holds the entities, migrations, and repositories.
+`libs/common` holds shared HTTP and authentication code. `libs/eps-db/src` holds the entities, migrations, and repositories. `libs/analytics/src` holds reporting, forecasts, and insights shared by the merchant and office APIs.
 
 ## Getting started
 
@@ -63,6 +63,48 @@ The migration queues existing events. The customer API's background worker embed
 | POST | `/auth/logout` | Customer token. |
 | GET, PUT | `/events/:eventId/attendance` | Customer token. Send `status` of `attending` or `declined` with PUT. A new response also assigns the event. |
 | PUT, DELETE | `/events/:eventId/like` | Customer token. Adding a like requires an event assignment. |
+| POST | `/analytics/track` | Public, rate-limited batch of event card impressions and clicks. |
+
+### Frontend analytics tracking
+
+Reuse a random UUID v4 as the pseudonymous session ID throughout a browsing session. Send it as `X-Analytics-Session` on searches, event detail requests, RSVP updates, and like changes. Send a fresh UUID v4 as `X-Analytics-Request-Id` for each logical request and reuse it on retries. Existing clients can omit both headers. RSVP and like writes record transitions only when the stored state changes. Reusing a mutation ID for a different state on the same event and operation returns `409`.
+
+`GET /events?q=...` records the first results page of a search and the total number of ranked published matches before pagination, up to 100. Include `searchCity` and `searchCategory` when the frontend knows the search intent, especially for searches that return zero results. These fields annotate analytics. If omitted, analytics can infer a city or category from the matches when the known values agree.
+
+Send 1–50 interactions to `POST /analytics/track` and give each interaction its own UUID v4 `id`. The body contains only `sessionId` and `interactions`. Each interaction accepts `eventId`, `kind` (`impression` or `click`), and optional ISO timestamp `occurredAt`. The API accepts timestamps within the preceding 24 hours and clamps out-of-window timestamps to that interval. Use the actual impression time when batching reports after a detail page opens. The response is `200 { "recorded": number }` and counts new rows for published events. Retries keep the original interaction IDs. Invalid payloads return `400`.
+
+```js
+const customerApi = 'http://localhost:3000'
+const sessionId = sessionStorage.getItem('analyticsSession') ?? crypto.randomUUID()
+sessionStorage.setItem('analyticsSession', sessionId)
+
+function trackedFetch(path, requestId, options = {}) {
+  const headers = new Headers(options.headers)
+  headers.set('X-Analytics-Session', sessionId)
+  headers.set('X-Analytics-Request-Id', requestId)
+  return fetch(customerApi + path, { ...options, headers, cache: 'no-store' })
+}
+
+const searchId = crypto.randomUUID()
+await trackedFetch('/events?q=family+science&searchCity=Bucharest&searchCategory=Family', searchId)
+
+// Call this when an event card becomes visible or a user clicks it.
+const interactions = [{ id: crypto.randomUUID(), eventId, kind: 'impression',
+  occurredAt: new Date().toISOString() }]
+await fetch(customerApi + '/analytics/track', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ sessionId, interactions }),
+})
+
+await trackedFetch(`/events/${eventId}`, crypto.randomUUID())
+const rsvpRequestId = crypto.randomUUID()
+await trackedFetch(`/events/${eventId}/attendance`, rsvpRequestId, {
+  method: 'PUT',
+  headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ status: 'attending' }),
+})
+```
 
 ## Merchant API
 
@@ -75,7 +117,7 @@ The merchant API runs on port 3001. The merchant's token determines event owners
 | GET, PATCH | `/auth/profile` | Merchant token. The patch accepts `displayName`. |
 | POST | `/auth/logout` | Merchant token. |
 | GET | `/events`, `/events/:eventId`, `/events/:eventId/attendees` | Merchant token. Lists or reads the merchant's own events and attendees. |
-| POST | `/events` | Merchant token. Send `name`, `startsAt`, and optional event details. The event starts as `pending`. |
+| POST | `/events` | Merchant token. Send `name`, `startsAt`, and optional event details, including `category`. The event starts as `pending`. |
 | PATCH, DELETE | `/events/:eventId` | Merchant token. Patch sends the event for review. Delete hides it and preserves its history. |
 | POST | `/events/:eventId/images` | Merchant token. Send `url` and optionally `altText` and `sortOrder`. |
 | PATCH, DELETE | `/events/:eventId/images/:imageId` | Merchant token. |
@@ -96,9 +138,38 @@ The office API runs on port 3002. Office users can view events across merchants 
 
 To create the first office administrator, set `OFFICE_ADMIN_EMAIL` and `OFFICE_ADMIN_PASSWORD` in the shell or local `.env`, then run `npm run office:create-admin` after applying the database migrations.
 
+## Analytics reports
+
+All four routes are available on the merchant API (3001) and office API (3002). The merchant session scopes both the visible events and attributed activity. Office requires `analytics.read`, granted to `office-admin` by the migration. Missing credentials return `401`, insufficient office permissions return `403`, and inaccessible event IDs return `404`.
+
+| Method | Route | Response |
+| --- | --- | --- |
+| GET | `/analytics/overview` | Live `currentTotals`, `current` and `previous` activity volumes, rates, and ordered session funnels, plus `search.topInterests` and `demand` by event, city, venue, and category. Office also sees `office.byMerchant`, low-result terms, and totals for zero-result searches and searches with one to three results. |
+| GET | `/analytics/trends` | `weeks` beginning on Monday UTC. Each entry compares the selected slice of the week with the same weekdays of the preceding week and includes activity volumes, rates, ordered session funnels, and searches. |
+| GET | `/analytics/events/:eventId` | Event metadata, live and historical metrics, top matched interests, and an RSVP `forecast` for that event. |
+| GET | `/analytics/insights` | Up to 12 upcoming published event `forecasts`, seven-day `demandOutlook`, `interestGroups`, and `actionCards`. Office also sees `office.supplyGaps` and `office.supplyWindow`. |
+
+For example, request `GET /analytics/overview?from=2026-11-02&to=2026-11-30&city=Bucharest&category=Family`. `from` is inclusive and `to` is exclusive. Both are UTC dates in `YYYY-MM-DD` format. The default window is 28 days through the current UTC day and the maximum is 180 days. City and category filters use case-insensitive exact matches. An optional `eventId` restricts reports to one event. Office-wide search diagnostics use recorded search intent. Event-filtered and merchant reports use distinct searches matched to the scoped events. Exact search terms appear after at least two matching searches in the window.
+
+Historical activity comes from shared PostgreSQL snapshots refreshed hourly. Responses include `refreshedAt` and `trackingStartedAt`. Current RSVP, decline, and like totals come from their live state tables and apply to non-deleted events in scope regardless of the selected dates. Historical activity starts at rollout and can include soft-deleted events. Volume counts actions and can include repeated changes. Volume ratios can exceed one. The ordered funnel counts a session once per event at each stage and requires an impression, a subsequent detail view, and then an attending RSVP in the same window. A zero denominator produces a null ratio.
+
+RSVP forecasts use current confirmed counts, the preceding seven days of net RSVP pace, time to start, capacity, and completed comparable events. A forecast requires at least two observed days, five comparable events, and two historical cutoffs with eligible prior comparables. Comparable events must have been observed since creation, match a city or category, and have stable event metadata by the historical cutoff. Validation compares mean absolute error for the pace-only and blended estimates at the same lead time and uses the method with lower error. Estimated forecasts include low, central, and high RSVP counts and a capacity signal. Sparse history gives `insufficient_history`. Past and unpublished events give `not_upcoming`.
+
+The demand outlook uses four completed seven-day windows before the current UTC day. A segment needs at least 20 searches across at least three of those windows. Office supply gaps highlight city and category pairs with at least five searches in the selected range and either zero upcoming published events or at least five searches per upcoming event over the next seven days. These are signals for review.
+
+Each action card keeps its figures, date range, and event or location on the server. OpenAI can group interests and refine the recommended action. Validated suggestions are cached by scope, filters, and reporting window. Provider errors and invalid responses fall back to rule-based cards and ungrouped interests.
+
+### Opt-in analytics demo
+
+Create an empty PostgreSQL database named `eps_analytics_demo`. Point `SQL_DATABASE_DATABASE` at it, run `npm run migration:run`, and run `npm run analytics:demo` with `ANALYTICS_DEMO=1`. The seed adds clearly labeled synthetic data and can be rerun safely. Start the APIs with the same database settings and their usual session secrets.
+
+Sign in to office as `analytics-office@example.invalid` and to the merchant API as `analytics-merchant@example.invalid`. Both demo accounts use `nibiru-analytics-demo`. Query `/analytics/insights?city=Bucharest&category=Family` on each API. The office report shows rising search interest and few upcoming offerings. The merchant report shows a family science lab with many views and a forecast that falls short of capacity.
+
+To run integration checks, apply the migrations to a disposable PostgreSQL database named `eps_analytics_verify`, point `SQL_DATABASE_*` at it, and run `npm run test:analytics`. The checks start the three APIs on temporary ports and mock OpenAI.
+
 ## OpenAI
 
-Copy `.env.example` to `.env` and set `OPENAI_API_KEY` to make OpenAI requests. Both `npm run dev:api` and Docker Compose load these settings for the main API. Set `OPENAI_INFERENCE_MODEL` or `OPENAI_EMBEDDING_MODEL` to override the defaults in the example file.
+Copy `.env.example` to `.env` and set `OPENAI_API_KEY` to make OpenAI requests. The local development commands and Docker Compose load these settings for the customer, merchant, and office APIs. Set `OPENAI_INFERENCE_MODEL` or `OPENAI_EMBEDDING_MODEL` to override the defaults in the example file.
 
 Import `OpenAiModule` from `@eps-nibiru/openai` into the Nest module that needs it. Inject `OpenAiInferenceService` to call `generateText(prompt, options)` with an optional model, system instruction, and output token limit. Inject `OpenAiEmbeddingsService` to call `embed(query)` or `embedMany(documents)`. Both embedding methods use the same configured model so query vectors can be compared with indexed vectors.
 

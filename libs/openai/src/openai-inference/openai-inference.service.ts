@@ -16,6 +16,8 @@ export class OpenAiInferenceService {
       prompt,
       system: options.system,
       maxOutputTokens: options.maxOutputTokens,
+      abortSignal: options.abortSignal,
+      maxRetries: options.maxRetries,
       providerOptions: { openai: { store: false } },
     });
     return text;

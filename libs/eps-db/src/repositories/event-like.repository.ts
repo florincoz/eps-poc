@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, type EntityManager } from 'typeorm';
 import { EventLikeEntity } from '../entities/event-like.entity';
 import { lockPublishedEventAssignment } from './event-assignment.utils';
 
@@ -19,24 +19,30 @@ export class EventLikeRepository {
     return this.likes.existsBy({ eventId, customerId });
   }
 
-  like(eventId: string, customerId: string): Promise<boolean> {
-    return this.likes.manager.transaction(async (manager) => {
-      if (!(await lockPublishedEventAssignment(manager, eventId, customerId))) {
-        return false;
-      }
-      await manager
-        .getRepository(EventLikeEntity)
-        .createQueryBuilder()
-        .insert()
-        .values({ eventId, customerId })
-        .orIgnore()
-        .execute();
-      return true;
-    });
+  like(eventId: string, customerId: string, transaction?: EntityManager): Promise<boolean> {
+    if (transaction) {
+      return this.saveLike(transaction, eventId, customerId);
+    }
+    return this.likes.manager.transaction((manager) => this.saveLike(manager, eventId, customerId));
   }
 
-  async unlike(eventId: string, customerId: string): Promise<boolean> {
-    const { affected } = await this.likes.delete({ eventId, customerId });
+  private async saveLike(manager: EntityManager, eventId: string, customerId: string): Promise<boolean> {
+    if (!(await lockPublishedEventAssignment(manager, eventId, customerId))) {
+      return false;
+    }
+    await manager
+      .getRepository(EventLikeEntity)
+      .createQueryBuilder()
+      .insert()
+      .values({ eventId, customerId })
+      .orIgnore()
+      .execute();
+    return true;
+  }
+
+  async unlike(eventId: string, customerId: string, transaction?: EntityManager): Promise<boolean> {
+    const likes = transaction?.getRepository(EventLikeEntity) ?? this.likes;
+    const { affected } = await likes.delete({ eventId, customerId });
     return affected === 1;
   }
 }

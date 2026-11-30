@@ -63,6 +63,12 @@ export class CreateEventDto {
   @IsOptional()
   @Transform(trimText)
   @IsString()
+  @Length(1, 100)
+  category?: string | null;
+
+  @IsOptional()
+  @Transform(trimText)
+  @IsString()
   @Length(1, 32)
   postalCode?: string | null;
 

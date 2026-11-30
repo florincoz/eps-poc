@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, In, IsNull, Not, Repository, type FindOptionsWhere } from 'typeorm';
+import { Brackets, In, IsNull, Not, Repository, type EntityManager, type FindOptionsWhere } from 'typeorm';
 import { CustomerEventEntity } from '../entities/customer-event.entity';
 import { CustomerEntity } from '../entities/customer.entity';
 import { EventAttendeeEntity } from '../entities/event-attendee.entity';
@@ -44,16 +44,21 @@ export class EventRepository {
   }
 
   findForMerchant(merchantId: string, id: string): Promise<EventEntity | null> {
-    return this.events.findOneBy({ id, merchantId });
+    return this.events.createQueryBuilder('event')
+      .addSelect('event.category')
+      .where('event.id = :id AND event.merchantId = :merchantId', { id, merchantId })
+      .getOne();
   }
 
   listForMerchant(merchantId: string, limit: number, offset: number): Promise<EventEntity[]> {
-    return this.events.find({
-      where: { merchantId },
-      order: { startsAt: 'ASC', id: 'ASC' },
-      take: limit,
-      skip: offset,
-    });
+    return this.events.createQueryBuilder('event')
+      .addSelect('event.category')
+      .where('event.merchantId = :merchantId', { merchantId })
+      .orderBy('event.startsAt', 'ASC')
+      .addOrderBy('event.id', 'ASC')
+      .take(limit)
+      .skip(offset)
+      .getMany();
   }
 
   findForModeration(id: string): Promise<EventEntity | null> {
@@ -81,8 +86,9 @@ export class EventRepository {
       .getMany();
   }
 
-  findPublishedById(id: string): Promise<EventEntity | null> {
-    return this.events.findOneBy({ id, status: EventStatusEnum.Published });
+  findPublishedById(id: string, transaction?: EntityManager): Promise<EventEntity | null> {
+    const events = transaction?.getRepository(EventEntity) ?? this.events;
+    return events.findOneBy({ id, status: EventStatusEnum.Published });
   }
 
   findPublishedByIds(ids: string[]): Promise<EventEntity[]> {
@@ -217,6 +223,7 @@ export class EventRepository {
       venueName: details.venueName,
       address: details.address,
       city: details.city,
+      category: details.category,
       postalCode: details.postalCode,
       countryCode: details.countryCode?.trim().toUpperCase() ?? details.countryCode,
       onlineUrl: details.onlineUrl,
