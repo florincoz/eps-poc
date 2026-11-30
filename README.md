@@ -42,6 +42,10 @@ The demo seed links **Nibiru Festival 2027** to `/3d/nibiru`. The guest app also
 
 The analytics pages chart with Recharts. To give them history on a local demo database, run `ANALYTICS_DEMO=1 node --env-file=.env scripts/seed-demo-analytics.mjs` after the event seed. It backdates tracking and adds about eight weeks of synthetic browsing, searches, reservations and likes, ten past "Jazz in the Attic" editions so forecasts have comparable events, and two festival organizer accounts. Then run `ANALYTICS_DEMO=1 node --env-file=.env scripts/seed-demo-revenue.mjs` to record synthetic ticket sales and refunds through the office billing API. Both scripts refuse to run without `ANALYTICS_DEMO=1`.
 
+## Unit tests
+
+Run `npm test` for the Vitest unit suite. It needs no database, API keys or running servers. Frontend tests sit next to the code they cover as `*.test.ts(x)` files and run in jsdom with Testing Library. Backend tests live in `test/unit/backend` and construct services with mocked repositories. They cover shared authentication, accounts, the smart search ranking, reservations and likes, event management, moderation, and the analytics and forecast calculations. Use `npm run test:watch` while developing and `npm run test:coverage` for a coverage report in `coverage/`.
+
 ## Database
 
 The customer, merchant, and office APIs share PostgreSQL. Start it and apply the migrations before starting these APIs.
