@@ -46,6 +46,15 @@
         "tsConfigPath": "apps/billing-api/tsconfig.app.json"
       }
     },
+    "eps-db": {
+      "type": "library",
+      "root": "libs/eps-db",
+      "entryFile": "index",
+      "sourceRoot": "libs/eps-db/src",
+      "compilerOptions": {
+        "tsConfigPath": "libs/eps-db/tsconfig.lib.json"
+      }
+    },
     "openai": {
       "type": "library",
       "root": "libs/openai",

@@ -10,11 +10,14 @@
     "build:app": "tsc -p apps/app && vite build apps/app",
     "build:dashboard-app": "tsc -p apps/dashboard-app && vite build apps/dashboard-app",
     "build:office-app": "tsc -p apps/office-app && vite build apps/office-app",
+    "build:db": "nest build eps-db",
+    "migration:run": "npm run build:db && node --env-file-if-exists=.env node_modules/typeorm/cli.js migration:run -d dist/libs/eps-db/eps-data-source.js",
+    "migration:revert": "npm run build:db && node --env-file-if-exists=.env node_modules/typeorm/cli.js migration:revert -d dist/libs/eps-db/eps-data-source.js",
     "dev:api": "nest start api --watch --env-file .env",
     "dev:app": "vite apps/app",
     "dev:dashboard-api": "nest start dashboard-api --watch",
     "dev:dashboard-app": "vite apps/dashboard-app",
-    "dev:office-api": "nest start office-api --watch",
+    "dev:office-api": "nest start office-api --watch --env-file .env",
     "dev:office-app": "vite apps/office-app",
     "dev:billing-api": "nest start billing-api --watch"
   },
@@ -23,11 +26,14 @@
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
+    "@nestjs/typeorm": "^12.0.3",
     "ai": "^6.0.339",
+    "pg": "^8.23.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "typeorm": "^1.1.3"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.15",

@@ -1,0 +1,14 @@
+export interface EventDetailsInterface {
+  name: string;
+  description?: string | null;
+  startsAt: Date;
+  endsAt?: Date | null;
+  timeZone?: string;
+  venueName?: string | null;
+  address?: string | null;
+  city?: string | null;
+  postalCode?: string | null;
+  countryCode?: string | null;
+  onlineUrl?: string | null;
+  capacity?: number | null;
+}
