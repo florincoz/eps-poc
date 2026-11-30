@@ -240,6 +240,37 @@ test('analytics capture, report scopes, forecasts, and provider fallback', async
   await office(`/analytics/insights?${range}`, 200, { token: admin });
   assert.equal(officeCalls, 1);
 
+  await context.test('funnels count ordered steps once per event and session', async () => {
+    const funnelEvent = await createEvent(firstToken, 'Ordered funnel');
+    await office(`/events/${funnelEvent.id}/approve`, 204, { method: 'POST', token: admin });
+    const sessions = [
+      ['detail_view', 'impression', 'rsvp_change'],
+      ['impression', 'rsvp_change', 'detail_view'],
+      ['impression', 'impression', 'detail_view', 'detail_view', 'rsvp_change', 'rsvp_change'],
+      ['detail_view', 'rsvp_change'],
+    ];
+    const activity = sessions.flatMap((kinds) => {
+      const sessionId = randomUUID();
+      return kinds.map((kind) => ({ sessionId, kind }));
+    });
+    // All the timestamps match so the ledger ID determines the order within each session.
+    await db.query(`
+      INSERT INTO analytics_activity (kind, event_id, merchant_id, session_id, occurred_at, next_rsvp)
+      SELECT step->>'kind', event.id, event.merchant_id, (step->>'sessionId')::uuid, now(),
+        CASE WHEN step->>'kind' = 'rsvp_change' THEN 'attending'::event_attendance_status END
+      FROM events AS event CROSS JOIN jsonb_array_elements($2::jsonb) WITH ORDINALITY AS entry(step, position)
+      WHERE event.id = $1 ORDER BY position
+    `, [funnelEvent.id, JSON.stringify(activity)]);
+    await db.query('UPDATE analytics_refresh_state SET refreshed_at = NULL');
+    const expected = {
+      impressedSessions: 3, viewedSessions: 2, confirmedSessions: 1, impressionToView: 0.6667, viewToRsvp: 0.5,
+    };
+    const byEvent = await dashboard(`/analytics/events/${funnelEvent.id}`, 200, { token: firstToken });
+    assert.deepEqual(byEvent.current.funnel, expected);
+    const weekly = await office(`/analytics/trends?eventId=${funnelEvent.id}`, 200, { token: admin });
+    assert.deepEqual(weekly.weeks.find(({ current }) => current.funnel.impressedSessions > 0).current.funnel, expected);
+  });
+
   // Historical cutoffs use only RSVP transitions that occurred before the event start.
   await db.query("UPDATE analytics_refresh_state SET tracking_started_at = now() - interval '120 days'");
   await db.query(`

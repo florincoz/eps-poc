@@ -36,19 +36,18 @@ const periodWindowsSql = `
 
 export const weeklyComparisonWindowsSql = `
   WITH bounds AS (
-    SELECT $1::date::timestamp AT TIME ZONE 'UTC' AS starts,
-      $2::date::timestamp AT TIME ZONE 'UTC' AS ends
+    SELECT $1::date AS starts, $2::date AS ends,
+      date_trunc('week', $1::date::timestamp)::date AS first_week,
+      date_trunc('week', ($2::date - 1)::timestamp)::date AS last_week
   ), weeks AS (
-    SELECT week, greatest(week, starts) AS starts, least(week + interval '168 hours', ends) AS ends
-    FROM bounds CROSS JOIN LATERAL generate_series(
-      date_trunc('week', starts, 'UTC'), date_trunc('week', ends - interval '1 second', 'UTC'),
-      interval '168 hours'
-    ) AS week
+    SELECT first_week + 7 * week_index AS week, starts, ends
+    FROM bounds CROSS JOIN LATERAL generate_series(0, (last_week - first_week) / 7) AS week_index
   )
-  SELECT weeks.week, weeks.starts - offsets.shift AS starts, weeks.ends - offsets.shift AS ends,
+  SELECT weeks.week::timestamp AT TIME ZONE 'UTC' AS week,
+    (greatest(weeks.week, weeks.starts) - offsets.days)::timestamp AT TIME ZONE 'UTC' AS starts,
+    (least(weeks.week + 7, weeks.ends) - offsets.days)::timestamp AT TIME ZONE 'UTC' AS ends,
     offsets.period
-  FROM weeks CROSS JOIN (VALUES ('current', interval '0 hours'), ('previous', interval '168 hours'))
-    AS offsets(period, shift)
+  FROM weeks CROSS JOIN (VALUES ('current', 0), ('previous', 7)) AS offsets(period, days)
 `;
 
 function comparisonVolumesSql(windows: string): string {
@@ -95,33 +94,36 @@ export const breakdownSql = `
 
 function comparisonJourneysSql(windows: string): string {
   return `
-    WITH scoped_events AS (${scopedEventsSql}), windows AS (${windows}), steps AS MATERIALIZED (
-      SELECT windows.week, windows.period, step.* FROM analytics_journey_steps AS step
+    WITH scoped_events AS (${scopedEventsSql}), windows AS (${windows}), ordered_steps AS (
+      SELECT windows.week, windows.period, step.event_id, step.session_id, step.occurred_at, step.id, step.kind,
+        bool_or(step.kind = 'impression') OVER (
+          PARTITION BY windows.week, windows.period, step.event_id, step.session_id
+          ORDER BY step.occurred_at, step.id ROWS UNBOUNDED PRECEDING
+        ) AS has_impression
+      FROM analytics_journey_steps AS step
       JOIN scoped_events AS event ON event.id = step.event_id
       JOIN windows ON step.occurred_at >= windows.starts AND step.occurred_at < windows.ends
       WHERE ($3::uuid IS NULL OR step.merchant_id = $3)
-    ), impressions AS (
-      SELECT DISTINCT ON (week, period, event_id, session_id) week, period, event_id, session_id, occurred_at, id
-      FROM steps WHERE kind = 'impression' ORDER BY week, period, event_id, session_id, occurred_at, id
-    ), views AS (
-      SELECT DISTINCT ON (week, period, event_id, session_id)
-        week, period, event_id, session_id, step.occurred_at, step.id
-      FROM impressions JOIN steps AS step USING (week, period, event_id, session_id)
-      WHERE step.kind = 'detail_view' AND (step.occurred_at, step.id) >= (impressions.occurred_at, impressions.id)
-      ORDER BY week, period, event_id, session_id, step.occurred_at, step.id
-    ), confirmed AS (
-      SELECT DISTINCT week, period, event_id, session_id
-      FROM views JOIN steps AS step USING (week, period, event_id, session_id)
-      WHERE step.kind = 'rsvp_change' AND (step.occurred_at, step.id) >= (views.occurred_at, views.id)
+    ), progress AS (
+      SELECT week, period, event_id, session_id, kind, has_impression,
+        bool_or(kind = 'detail_view' AND has_impression) OVER (
+          PARTITION BY week, period, event_id, session_id
+          ORDER BY occurred_at, id ROWS UNBOUNDED PRECEDING
+        ) AS has_view
+      FROM ordered_steps
     ), reached AS (
-      SELECT week, period, 'impression' AS stage FROM impressions
-      UNION ALL SELECT week, period, 'view' FROM views
-      UNION ALL SELECT week, period, 'confirmed' FROM confirmed
+      SELECT week, period, max(CASE
+        WHEN kind = 'rsvp_change' AND has_view THEN 3
+        WHEN has_view THEN 2
+        WHEN has_impression THEN 1
+        ELSE 0 END) AS stage
+      FROM progress
+      GROUP BY week, period, event_id, session_id
     )
     SELECT windows.week, windows.period,
-      count(*) FILTER (WHERE stage = 'impression')::float8 AS "impressedSessions",
-      count(*) FILTER (WHERE stage = 'view')::float8 AS "viewedSessions",
-      count(*) FILTER (WHERE stage = 'confirmed')::float8 AS "confirmedSessions"
+      count(*) FILTER (WHERE stage >= 1)::float8 AS "impressedSessions",
+      count(*) FILTER (WHERE stage >= 2)::float8 AS "viewedSessions",
+      count(*) FILTER (WHERE stage = 3)::float8 AS "confirmedSessions"
     FROM windows LEFT JOIN reached USING (week, period)
     GROUP BY windows.week, windows.period
   `;
@@ -145,24 +147,20 @@ export const currentTotalsSql = `
 
 export const merchantBreakdownSql = `
   WITH scoped_events AS (${scopedEventsSql}), scoped_activity AS (${scopedActivitySql}),
-  event_activity AS (
-    SELECT * FROM scoped_activity
-    WHERE hour >= ($1::date::timestamp AT TIME ZONE 'UTC') AND hour < ($2::date::timestamp AT TIME ZONE 'UTC')
-  ), match_counts AS (
-    SELECT match.merchant_id, count(DISTINCT match.search_id)::float8 AS searches
+  totals AS (
+    SELECT merchant_id, impressions, clicks, detail_views, rsvps, declines, likes, unlikes, 0::bigint AS searches
+    FROM scoped_activity WHERE hour >= ($1::date::timestamp AT TIME ZONE 'UTC')
+      AND hour < ($2::date::timestamp AT TIME ZONE 'UTC')
+    UNION ALL
+    SELECT match.merchant_id, 0, 0, 0, 0, 0, 0, 0, count(DISTINCT match.search_id)
     FROM analytics_search_attribution AS match JOIN scoped_events AS event ON event.id = match.event_id
     WHERE match.hour >= ($1::date::timestamp AT TIME ZONE 'UTC')
       AND match.hour < ($2::date::timestamp AT TIME ZONE 'UTC')
     GROUP BY match.merchant_id
-  ), merchant_keys AS (
-    SELECT merchant_id FROM event_activity UNION SELECT merchant_id FROM match_counts
   )
-  SELECT keys.merchant_id AS "merchantId", merchant.display_name AS "merchantName",
-    coalesce(matches.searches, 0) AS "matchedSearches", ${volumeSql}
-  FROM merchant_keys AS keys
-  LEFT JOIN merchants AS merchant ON merchant.id = keys.merchant_id
-  LEFT JOIN event_activity AS activity ON activity.merchant_id IS NOT DISTINCT FROM keys.merchant_id
-  LEFT JOIN match_counts AS matches ON matches.merchant_id IS NOT DISTINCT FROM keys.merchant_id
-  GROUP BY keys.merchant_id, merchant.display_name, matches.searches
-  ORDER BY "detailViews" DESC, "matchedSearches" DESC, impressions DESC, rsvps DESC, keys.merchant_id LIMIT 25
+  SELECT activity.merchant_id AS "merchantId", merchant.display_name AS "merchantName",
+    sum(activity.searches)::float8 AS "matchedSearches", ${volumeSql}
+  FROM totals AS activity LEFT JOIN merchants AS merchant ON merchant.id = activity.merchant_id
+  GROUP BY activity.merchant_id, merchant.display_name
+  ORDER BY "detailViews" DESC, "matchedSearches" DESC, impressions DESC, rsvps DESC, activity.merchant_id LIMIT 25
 `;
