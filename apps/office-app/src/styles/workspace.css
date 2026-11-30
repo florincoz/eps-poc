@@ -1348,3 +1348,129 @@ table.attendee-table {
     display: none;
   }
 }
+
+/* Ticket fees */
+
+.fee-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.fee-panel .panel__header {
+  margin-bottom: 0;
+}
+
+.fee-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  border: 1px solid rgba(62, 199, 224, 0.3);
+  border-radius: 18px;
+  background:
+    radial-gradient(320px 140px at 100% 0%, rgba(62, 199, 224, 0.14), transparent 70%),
+    rgba(255, 255, 255, 0.03);
+}
+
+.fee-summary__label {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.fee-summary__value {
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.fee-summary__since {
+  color: var(--text-faint);
+  font-size: 0.8rem;
+}
+
+.fee-summary__source {
+  padding: 5px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.fee-summary__source--event-override {
+  border-color: rgba(62, 199, 224, 0.5);
+  color: var(--ember-soft);
+}
+
+.fee-summary__source--organizer-default {
+  border-color: rgba(124, 156, 255, 0.5);
+  color: var(--violet-soft);
+}
+
+.fee-summary__source--exempt {
+  border-color: rgba(99, 230, 176, 0.45);
+  color: var(--mint);
+}
+
+.fee-editors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.fee-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.fee-editor__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fee-editor__header h3 {
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+
+.fee-editor__state {
+  color: var(--text-faint);
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.fee-editor__state.is-set {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.fee-editor__description {
+  color: var(--text-faint);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.fee-editor__fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px;
+  gap: 10px;
+}
+
+.fee-editor__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
