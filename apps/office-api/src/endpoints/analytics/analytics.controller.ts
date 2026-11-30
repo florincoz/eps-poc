@@ -1,10 +1,13 @@
-import { AnalyticsQueryDto, AnalyticsReportsService } from '@eps-nibiru/analytics';
-import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { AnalyticsQueryDto, AnalyticsReportsService, RevenueReportsService } from '@eps-nibiru/analytics';
+import { Controller, Get, Header, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { RequireOfficePermission } from '../../common/authentication/office-auth.guard';
 
 @Controller('analytics')
 export class AnalyticsController {
-  constructor(private readonly reports: AnalyticsReportsService) {}
+  constructor(
+    private readonly reports: AnalyticsReportsService,
+    private readonly revenueReports: RevenueReportsService,
+  ) {}
 
   @Get('overview')
   @RequireOfficePermission('analytics.read')
@@ -28,5 +31,12 @@ export class AnalyticsController {
   @RequireOfficePermission('analytics.read')
   insights(@Query() query: AnalyticsQueryDto) {
     return this.reports.insights(null, query);
+  }
+
+  @Get('revenue')
+  @Header('Cache-Control', 'no-store')
+  @RequireOfficePermission('billing.revenue.read')
+  revenue(@Query() query: AnalyticsQueryDto) {
+    return this.revenueReports.report(null, query);
   }
 }

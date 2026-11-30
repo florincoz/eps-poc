@@ -154,7 +154,7 @@ To create the first office administrator, set `OFFICE_ADMIN_EMAIL` and `OFFICE_A
 
 ## Analytics reports
 
-All four routes are available on the merchant API (3001) and office API (3002). The merchant session scopes both the visible events and attributed activity. Office requires `analytics.read`, granted to `office-admin` by the migration. Missing credentials return `401`, insufficient office permissions return `403`, and inaccessible event IDs return `404`.
+Reports are available on the merchant API (3001) and office API (3002). The merchant session scopes both the visible events and attributed activity. Office requires `analytics.read` for activity reports and `billing.revenue.read` for revenue. The migrations grant both permissions to `office-admin`. Missing credentials return `401`, insufficient office permissions return `403`, and inaccessible event IDs return `404`.
 
 | Method | Route | Response |
 | --- | --- | --- |
@@ -162,6 +162,7 @@ All four routes are available on the merchant API (3001) and office API (3002). 
 | GET | `/analytics/trends` | `weeks` beginning on Monday UTC. Each entry compares the selected slice of the week with the same weekdays of the preceding week and includes activity volumes, rates, ordered session funnels, and searches. |
 | GET | `/analytics/events/:eventId` | Event metadata, live and historical metrics, top matched interests, and an RSVP `forecast` for that event. |
 | GET | `/analytics/insights` | Up to 12 upcoming published event `forecasts`, seven-day `demandOutlook`, `interestGroups`, and `actionCards`. Office also sees `office.supplyGaps` and `office.supplyWindow`. |
+| GET | `/analytics/revenue` | Paid and refunded ticket counts, gross sales, refunds, net ticket revenue, and office fees. Office also sees revenue by organizer. |
 
 For example, request `GET /analytics/overview?from=2026-11-02&to=2026-11-30&city=Bucharest&category=Family`. `from` is inclusive and `to` is exclusive. Both are UTC dates in `YYYY-MM-DD` format. The default window is 28 days through the current UTC day and the maximum is 180 days. City and category filters use case-insensitive exact matches. An optional `eventId` restricts reports to one event. Office-wide search diagnostics use recorded search intent. Event-filtered and merchant reports use distinct searches matched to the scoped events. Exact search terms appear after at least two matching searches in the window.
 
@@ -180,6 +181,23 @@ Create an empty PostgreSQL database named `eps_analytics_demo`. Point `SQL_DATAB
 Sign in to office as `analytics-office@example.invalid` and to the merchant API as `analytics-merchant@example.invalid`. Both demo accounts use `nibiru-analytics-demo`. Query `/analytics/insights?city=Bucharest&category=Family` on each API. The office report shows rising search interest and few upcoming offerings. The merchant report shows a family science lab with many views and a forecast that falls short of capacity.
 
 To run integration checks, apply the migrations to a disposable PostgreSQL database named `eps_analytics_verify`, point `SQL_DATABASE_*` at it, and run `npm run test:analytics`. The checks start the three APIs on temporary ports and mock OpenAI.
+
+## Ticket revenue and office fees
+
+The organizer API returns revenue for the authenticated organizer. The office API can report across organizers with `billing.revenue.read`. Both use the analytics date, event, city, and category filters. For example, request `GET /analytics/revenue?from=2026-11-01&to=2026-12-01&eventId=<event-id>` for one event's November activity.
+
+Revenue is available as soon as records are saved. Reports group `totals` and `byEvent` by currency, and the office report also groups `byOrganizer` by currency. Monetary totals are integer strings in minor units. For example, `"150"` EUR is €1.50. Currencies are reported separately. Sales count on their payment date and refunds count on their refund date, so a window can show a negative net total when it includes refunds for earlier sales. Ticket counts represent tickets sold and refunded.
+
+The office event review page lets authorized staff set a fee for the event or its organizer. An event fee overrides the organizer default. Set an event rate to zero to exempt that event or clear the override to use the organizer default. Changes apply to payments completed from the revision's effective time. Refunds reverse the original fee for each refunded ticket. A partial money refund with zero refunded tickets leaves the fee in place. Office revenue represents fees accrued on paid tickets after reversals. Cash collection and organizer payouts require a payment integration.
+
+| Method | Office API route | Permission and payload |
+| --- | --- | --- |
+| POST | `/billing/ticket-payments` | `billing.payments.write`. Send `eventId`, `source`, `externalPaymentId`, `currency`, `ticketCount`, `amountMinor`, and `paidAt`. The event determines the organizer. |
+| POST | `/billing/ticket-payments/:paymentId/refunds` | `billing.payments.write`. Send `externalRefundId`, `refundedTickets`, `amountMinor`, and `refundedAt`. |
+| GET, PUT, DELETE | `/billing/organizers/:merchantId/fee` | `billing.fees.manage`. PUT accepts `{ "currency": "RON", "perTicketMinor": 150 }`. DELETE clears the default. |
+| GET, PUT, DELETE | `/billing/events/:eventId/fee` | `billing.fees.manage`. PUT accepts the same fee fields. DELETE clears the override. |
+
+The migration grants these permissions to `office-admin`. An authorized importer or office user submits completed sales and refunds from an external ticketing source. Use the upstream payment and refund IDs on retries. An identical retry returns the original record. A reused reference with different data, or refunds exceeding the payment amount or ticket count, returns `409`. Dates are ISO timestamps with a UTC offset. Send monetary amounts as integer minor units and use an uppercase three-letter currency code.
 
 ## OpenAI
 

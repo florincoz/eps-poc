@@ -304,4 +304,107 @@ test('analytics capture, report scopes, forecasts, and provider fallback', async
   `, [event.id]);
   const withLateResponses = (await dashboard(`/analytics/events/${event.id}`, 200, { token: firstToken })).forecast;
   assert.deepEqual(withLateResponses, warm);
+
+  await context.test('ticket revenue, organizer isolation, and fee reversals', async () => {
+    const { merchantId } = await office(`/events/${event.id}`, 200, { token: admin });
+    const organizerFee = `/billing/organizers/${merchantId}/fee`;
+    const eventFee = `/billing/events/${event.id}/fee`;
+    const payments = '/billing/ticket-payments';
+    await office(eventFee, 403, { token: reader });
+    await office(organizerFee, 403, {
+      method: 'PUT', token: reader, body: { perTicketMinor: 100, currency: 'EUR' },
+    });
+    await office(payments, 403, { method: 'POST', token: reader, body: {} });
+    await office('/analytics/revenue', 403, { token: reader });
+    await dashboard('/analytics/revenue', 401);
+    await dashboard(`/analytics/revenue?eventId=${event.id}`, 404, { token: secondToken });
+    assert.deepEqual((await dashboard('/analytics/revenue', 200, { token: firstToken })).totals, []);
+
+    const setFee = (path, perTicketMinor) => office(path, 200, {
+      method: 'PUT', token: admin, body: { perTicketMinor, currency: 'EUR' },
+    });
+    const createPayment = (externalPaymentId, options = {}) => ({
+      eventId: event.id, source: 'test', externalPaymentId: `${suffix}-${externalPaymentId}`,
+      currency: 'EUR', ticketCount: 2, amountMinor: 2000, paidAt: new Date().toISOString(), ...options,
+    });
+    const postPayment = (body, status = 201) => office(payments, status, { method: 'POST', token: admin, body });
+    const organizer = await setFee(organizerFee, 100);
+    assert.equal(organizer.effectiveFee.perTicketMinor, '100');
+    assert.deepEqual(await setFee(organizerFee, 100), organizer);
+    const inherited = await office(eventFee, 200, { token: admin });
+    assert.equal(inherited.configuredFee, null);
+    assert.equal(inherited.effectiveFee.source, 'organizer');
+    const firstSale = createPayment('first');
+    const recorded = await postPayment(firstSale);
+    assert.equal(recorded.merchantId, merchantId);
+    const override = await setFee(eventFee, 225);
+    assert.equal(override.configuredFee.perTicketMinor, '225');
+    assert.equal(override.effectiveFee.source, 'event');
+    const secondSale = await postPayment(createPayment('second', { ticketCount: 3, amountMinor: 4500 }));
+    assert.deepEqual(await postPayment(firstSale), recorded);
+    await postPayment({ ...firstSale, amountMinor: 1900 }, 409);
+    await postPayment({ ...createPayment('spoofed'), merchantId: randomUUID() }, 400);
+    await postPayment(createPayment('invalid-currency', { currency: 'ZZZ' }), 400);
+
+    const refund = (paymentId, body, status = 201) => office(`${payments}/${paymentId}/refunds`, status, {
+      method: 'POST', token: admin, body,
+    });
+    const partial = {
+      externalRefundId: 'one-ticket', refundedTickets: 1, amountMinor: 1000,
+      refundedAt: new Date().toISOString(),
+    };
+    const [firstRefund, retryRefund] = await Promise.all([refund(recorded.id, partial), refund(recorded.id, partial)]);
+    assert.equal(firstRefund.id, retryRefund.id);
+    await refund(recorded.id, { ...partial, amountMinor: 900 }, 409);
+    await refund(recorded.id, { ...partial, externalRefundId: 'over', amountMinor: 1001 }, 409);
+    await refund(recorded.id, { ...partial, externalRefundId: 'missing-ticket', refundedTickets: 0 }, 409);
+    await refund(secondSale.id, { ...partial, externalRefundId: 'discount', refundedTickets: 0, amountMinor: 200 });
+
+    const exempt = await setFee(eventFee, 0);
+    assert.equal(exempt.effectiveFee.source, 'event');
+    assert.equal(exempt.effectiveFee.perTicketMinor, '0');
+    const cleared = await office(eventFee, 200, { method: 'DELETE', token: admin });
+    assert.equal(cleared.configuredFee, null);
+    assert.equal(cleared.effectiveFee.source, 'organizer');
+    await postPayment(createPayment('cross-currency', { currency: 'USD', ticketCount: 1, amountMinor: 3000 }));
+    await postPayment(createPayment('other-organizer', { eventId: other.id, currency: 'USD', ticketCount: 1, amountMinor: 5000 }));
+
+    const firstRevenue = await dashboard(`/analytics/revenue?${range}`, 200, { token: firstToken });
+    const euro = firstRevenue.totals.find(({ currency }) => currency === 'EUR');
+    assert.deepEqual(euro, {
+      currency: 'EUR', paidTickets: 5, refundedTickets: 1, netPaidTickets: 4,
+      grossTicketRevenueMinor: '6500', refundedTicketRevenueMinor: '1200', netTicketRevenueMinor: '5300',
+      officeFeesAccruedMinor: '975', officeFeesReversedMinor: '100', netOfficeFeeRevenueMinor: '875',
+    });
+    assert.equal(firstRevenue.totals.find(({ currency }) => currency === 'USD').netTicketRevenueMinor, '3000');
+    assert.ok(firstRevenue.byEvent.every((row) => row.eventId === event.id));
+    const secondRevenue = await dashboard('/analytics/revenue', 200, { token: secondToken });
+    assert.equal(secondRevenue.totals[0].netTicketRevenueMinor, '5000');
+    assert.equal(secondRevenue.totals[0].netOfficeFeeRevenueMinor, '0');
+    const officeRevenue = await office(`/analytics/revenue?city=${city}`, 200, { token: admin });
+    assert.equal(officeRevenue.totals.find(({ currency }) => currency === 'USD').netTicketRevenueMinor, '8000');
+    assert.equal(officeRevenue.byOrganizer.find((row) => row.merchantId === merchantId && row.currency === 'EUR')
+      .netOfficeFeeRevenueMinor, '875');
+
+    const original = await postPayment(createPayment('backfilled', {
+      paidAt: new Date(Date.now() - 2 * days).toISOString(), amountMinor: 3000, ticketCount: 1,
+    }));
+    const beforeRefund = await dashboard(`/analytics/revenue?eventId=${event.id}`, 200, { token: firstToken });
+    assert.equal(beforeRefund.totals.find(({ currency }) => currency === 'EUR').officeFeesAccruedMinor, '975');
+    await refund(original.id, {
+      externalRefundId: 'today', refundedTickets: 1, amountMinor: 3000, refundedAt: new Date().toISOString(),
+    });
+    const dayOfSale = firstSale.paidAt.slice(0, 10);
+    const currentDay = await dashboard(`/analytics/revenue?eventId=${event.id}&from=${dayOfSale}`, 200, { token: firstToken });
+    assert.equal(currentDay.totals.find(({ currency }) => currency === 'EUR').netTicketRevenueMinor, '2300');
+    assert.equal(currentDay.totals.find(({ currency }) => currency === 'EUR').netOfficeFeeRevenueMinor, '875');
+
+    await office(`/events/${event.id}`, 204, { method: 'DELETE', token: admin });
+    assert.deepEqual(await postPayment(firstSale), recorded);
+    await postPayment(createPayment('archived-event', {
+      paidAt: new Date(Date.now() - 3 * days).toISOString(), ticketCount: 1, amountMinor: 1200,
+    }));
+    const archived = await dashboard(`/analytics/revenue?eventId=${event.id}`, 200, { token: firstToken });
+    assert.equal(archived.totals.find(({ currency }) => currency === 'EUR').netTicketRevenueMinor, '6500');
+  });
 });
