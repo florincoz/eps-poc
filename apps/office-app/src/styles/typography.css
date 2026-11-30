@@ -1,0 +1,79 @@
+/* Workspace headings use the sans face. Heavier weights and tighter tracking replace the serif
+   display style the guest site uses, so the dashboard reads as a calm product UI. */
+
+.display {
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+}
+
+.display em {
+  font-style: normal;
+  padding-right: 0;
+}
+
+.display--page {
+  font-size: clamp(1.7rem, 2.4vw, 2.2rem);
+}
+
+.display--hero-small {
+  font-size: clamp(2.2rem, 3.6vw, 3.1rem);
+  line-height: 1.08;
+}
+
+.display--section-small {
+  font-size: clamp(1.4rem, 2vw, 1.75rem);
+}
+
+.panel-title {
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.auth-card__title {
+  font-size: 1.85rem;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+.search-preview__match strong {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.stat-card__value {
+  font-size: 2rem;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-card__value--small {
+  font-size: 1.1rem;
+  letter-spacing: -0.01em;
+}
+
+.event-row__name {
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.empty-state__title {
+  font-size: 1.4rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.queue-counter strong {
+  font-size: 1.8rem;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+/* The guest preview mirrors the guest site, which keeps its serif titles. */
+.preview-card__title {
+  font-family: 'Instrument Serif', 'Iowan Old Style', 'Times New Roman', serif;
+  font-weight: 400;
+}

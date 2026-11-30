@@ -27,7 +27,7 @@
   --radius-xl: 32px;
   --shadow-lg: 0 40px 90px -30px rgba(0, 0, 0, 0.75);
   --font-sans: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-serif: 'Instrument Serif', 'Iowan Old Style', 'Times New Roman', serif;
+  --font-serif: var(--font-sans);
   --font-mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
   --container: 1220px;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
