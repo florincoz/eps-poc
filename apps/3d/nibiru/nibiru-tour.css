@@ -75,6 +75,7 @@
   color: #fff3e6;
   padding: 6px 8px;
 }
+.tour-map__start select { max-width: 76%; }
 .tour-map__official { padding: 6px 13px 11px; color: var(--tour-muted); font-size: 0.76rem; }
 
 .tour-reticle {

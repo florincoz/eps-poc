@@ -1,12 +1,25 @@
 import { useEffect, useRef } from 'react';
 import type { TourProgressInterface } from './interfaces/tour-progress.interface';
-import { destinations, paths, waypoints, type TourDestination, type TourPoint } from './layout';
-import { rollerRink, sportCourts, venueBuildings } from './venue-details';
+import { destinations, guestServices, paths, railwayCrossing, venueDestinations, waypoints, type TourDestination, type TourPoint } from './layout';
+import { rollerRink, sportCourts, venueBuildings, ziplineTowers } from './venue-details';
 
 const mapWidth = 640;
 const mapHeight = 408;
-const scale = 2.38;
-const mapPosition = ({ x, z }: TourPoint) => ({ x: 280 + x * scale, y: 184 + z * scale });
+const scale = 2.02;
+const mapPosition = ({ x, z }: TourPoint) => ({ x: 335 + x * scale, y: 195 + z * scale });
+const serviceColor = '#9fe2c5';
+const startColor = '#c8cafa';
+const ziplineColor = '#a68bc7';
+const venueLabels = {
+  stage: [0, -14, 'Center Stage'], arena: [0, 26, 'Arena'], planets: [0, 30, 'Planets Museum'],
+  wheel: [-9, 23, 'Ferris Wheel'], beerHall: [-19, 22, 'Beer Hall'], plaza: [6, -17, 'Space Theatre'],
+  sports: [19, 26, 'Sports Zone'], roller: [-17, 19, 'Roller Rink'], hype: [12, 29, 'Hype Play'],
+  zipline: [2, 26, 'Zipline'],
+} as const satisfies Record<keyof typeof venueDestinations, readonly [number, number, string]>;
+
+const arrivalLabels = {
+  station: [0, 26, 'Train station'], parking: [8, -15, 'Parking'], dropOff: [5, -15, 'Drop-off'],
+} as const;
 
 export function TourMap({ progress, destination }: { progress: TourProgressInterface; destination: TourDestination }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -14,7 +27,7 @@ export function TourMap({ progress, destination }: { progress: TourProgressInter
   useEffect(() => {
     const context = ref.current?.getContext('2d');
     if (!context) return;
-    function trace(points: TourPoint[]) {
+    function trace(points: readonly TourPoint[]) {
       context!.beginPath();
       points.forEach((point, index) => {
         const { x, y } = mapPosition(point);
@@ -22,6 +35,19 @@ export function TourMap({ progress, destination }: { progress: TourProgressInter
         else context!.lineTo(x, y);
       });
       context!.stroke();
+    }
+    function dot(x: number, y: number, radius: number, color: string) {
+      context!.fillStyle = color;
+      context!.beginPath();
+      context!.arc(x, y, radius, 0, Math.PI * 2);
+      context!.fill();
+    }
+    function label(name: string, x: number, y: number, color: string) {
+      context!.strokeStyle = '#202238';
+      context!.lineWidth = 4.5;
+      context!.strokeText(name, x, y);
+      context!.fillStyle = color;
+      context!.fillText(name, x, y);
     }
     const color = destinations[destination].color;
     context.fillStyle = '#202238';
@@ -52,6 +78,14 @@ export function TourMap({ progress, destination }: { progress: TourProgressInter
     context.arc(rink.x, rink.y, rollerRink.radius * scale, 0, 2 * Math.PI);
     context.fill();
 
+    context.strokeStyle = '#514b66';
+    context.lineWidth = 2;
+    for (const x of [railwayCrossing.left + 2, railwayCrossing.right - 2]) trace([{ x, z: -70 }, { x, z: 77 }]);
+    context.strokeStyle = ziplineColor;
+    context.setLineDash([4, 4]);
+    trace(ziplineTowers);
+    context.setLineDash([]);
+
     context.lineWidth = 9;
     context.lineCap = 'round';
     context.lineJoin = 'round';
@@ -62,25 +96,30 @@ export function TourMap({ progress, destination }: { progress: TourProgressInter
       context.lineWidth = 5;
       trace([progress.position, ...progress.route]);
     }
-    context.font = '600 18px system-ui, sans-serif';
+    context.font = '600 16px system-ui, sans-serif';
     context.textAlign = 'center';
-    const labels = {
-      stage: [0, -15, 'Center Stage'], arena: [0, 28, 'Arena'], planets: [0, 29, 'Planets Museum'],
-      wheel: [0, 29, 'Ferris Wheel'], beerHall: [-7, 27, 'Beer Hall'], plaza: [6, -18, 'Space Theatre'],
-      sports: [10, 46, 'Sports Zone'], roller: [-8, 27, 'Roller Rink'], hype: [13, 30, 'Hype Play'],
-    } as const;
-    for (const key of Object.keys(labels) as TourDestination[]) {
+    for (const key of Object.keys(venueLabels) as (keyof typeof venueLabels)[]) {
       const { x, y } = mapPosition(waypoints[key]);
-      context.fillStyle = key === destination ? color : '#c1bacd';
-      context.beginPath();
-      context.arc(x, y, key === destination ? 7 : 4, 0, Math.PI * 2);
-      context.fill();
-      const [offsetX, offsetY, name] = labels[key];
-      context.lineWidth = 5;
-      context.strokeStyle = '#202238';
-      context.strokeText(name, x + offsetX, y + offsetY);
-      context.fillText(name, x + offsetX, y + offsetY);
+      const shade = key === destination ? color : '#c1bacd';
+      dot(x, y, key === destination ? 7 : 4, shade);
+      const [offsetX, offsetY, name] = venueLabels[key];
+      label(name, x + offsetX, y + offsetY, shade);
     }
+    for (const key of Object.keys(arrivalLabels) as (keyof typeof arrivalLabels)[]) {
+      const { x, y } = mapPosition(waypoints[key]);
+      const [offsetX, offsetY, name] = arrivalLabels[key];
+      dot(x, y, 4, startColor);
+      label(name, x + offsetX, y + offsetY, startColor);
+    }
+    for (const key of Object.keys(guestServices) as (keyof typeof guestServices)[]) {
+      const { x, y } = mapPosition(waypoints[key]);
+      dot(x, y, key === destination ? 7 : 4, serviceColor);
+      if (key === destination) label(destinations[key].label, x - (key === 'lockers' ? 18 : 0), y + 24, serviceColor);
+    }
+    dot(24, 384, 4, serviceColor);
+    context.textAlign = 'left';
+    label('Guest services', 35, 390, serviceColor);
+    context.textAlign = 'center';
     context.fillStyle = '#9bb1c5';
     context.font = '500 16px system-ui, sans-serif';
     context.save();

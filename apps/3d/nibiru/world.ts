@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { distanceBetween, paths, tourBounds, waypoints, type TourPoint } from './layout';
+import { distanceBetween, paths, railwayCrossing, tourBounds, waypoints, type TourPoint } from './layout';
 import { nibiruPlanetShader } from './nibiru-planet';
-import { rollerRink, sportCourts, venueBuildings } from './venue-details';
+import { rollerRink, sportCourts, venueBuildings, ziplineTowers } from './venue-details';
 
 type Obstacle = { x: number; z: number; halfWidth: number; halfDepth: number };
 type Shape = 'box' | 'pole' | 'sphere' | 'foliage' | 'roof' | 'disc';
@@ -31,12 +31,14 @@ function makePrimitives(scene: THREE.Scene) {
   const groups = new Map<string, { shape: Shape; glow: boolean; transforms: THREE.Matrix4[]; colors: THREE.Color[] }>();
   const object = new THREE.Object3D();
 
-  function add(shape: Shape, color: string, x: number, y: number, z: number, width: number, height: number, depth: number, rotation = 0, glow = false) {
+  function add(shape: Shape, color: string, x: number, y: number, z: number, width: number, height: number, depth: number,
+    rotation: number | THREE.Quaternion = 0, glow = false) {
     const key = `${shape}-${glow}`;
     const group = groups.get(key) ?? { shape, glow, transforms: [], colors: [] };
     object.position.set(x, y, z);
     object.scale.set(width, height, depth);
-    object.rotation.set(0, rotation, 0);
+    if (typeof rotation === 'number') object.rotation.set(0, rotation, 0);
+    else object.quaternion.copy(rotation);
     object.updateMatrix();
     group.transforms.push(object.matrix.clone());
     group.colors.push(new THREE.Color(color));
@@ -143,6 +145,14 @@ export function createWorld() {
   function box(color: string, x: number, y: number, z: number, width: number, height: number, depth: number, rotation = 0, glow = false) {
     add('box', color, x, y, z, width, height, depth, rotation, glow);
   }
+  const up = new THREE.Vector3(0, 1, 0);
+  function beam(color: string, from: THREE.Vector3, to: THREE.Vector3, thickness: number, glow = false) {
+    const direction = to.clone().sub(from);
+    const length = direction.length();
+    const rotation = new THREE.Quaternion().setFromUnitVectors(up, direction.normalize());
+    const center = from.clone().lerp(to, 0.5);
+    add('box', color, center.x, center.y, center.z, thickness, length, thickness, rotation, glow);
+  }
   function strip(a: TourPoint, b: TourPoint, width: number, color: string, y = 0.018) {
     box(color, (a.x + b.x) / 2, y, (a.z + b.z) / 2, width, 0.026,
       distanceBetween(a, b) + width * 0.96, Math.atan2(b.x - a.x, b.z - a.z));
@@ -174,20 +184,26 @@ export function createWorld() {
     const direction = facesNorth ? -1 : 1;
     const front = z + direction * depth / 2;
     const entryWidth = Math.min(width * 0.29, 4.2);
+    const signHeight = 0.7;
+    const signY = height - 0.57;
+    const lintelY = Math.min(2.54, signY - signHeight / 2 - 0.22);
+    const doorHeight = lintelY - 0.09;
+    const windowHeight = Math.min(1.48, lintelY - 0.96);
+    const windowY = 0.8 + windowHeight / 2;
     box(wall, x, height / 2, z, width, height, depth);
     box('#362741', x, height + 0.18, z, width + 0.5, 0.42, depth + 0.52);
     box(trim, x, height - 0.14, front + direction * 0.22, width + 0.4, 0.1, 0.12, 0, true);
-    box(ink, x, 1.22, front + direction * 0.03, entryWidth, 2.45, 0.11);
-    box(trim, x, 2.54, front + direction * 0.51, entryWidth + 0.56, 0.1, 1.15);
+    box(ink, x, doorHeight / 2, front + direction * 0.03, entryWidth, doorHeight, 0.11);
+    box(trim, x, lintelY, front + direction * 0.11, entryWidth + 0.56, 0.1, 0.32);
     for (const side of [-1, 1]) {
       const bay = x + side * width * 0.32;
       const windowWidth = width * 0.23;
-      box(ink, bay, 1.75, front + direction * 0.04, windowWidth, 1.5, 0.11);
-      box('#a87894', bay, 1.75, front + direction * 0.11, windowWidth - 0.18, 1.31, 0.07, 0, true);
-      box(ink, bay, 1.75, front + direction * 0.15, 0.08, 1.31, 0.06);
-      box(trim, x + side * (width / 2 - 0.18), 1.9, front + direction * 0.1, 0.16, 3.8, 0.15);
+      box(ink, bay, windowY, front + direction * 0.04, windowWidth, windowHeight, 0.11);
+      box('#a87894', bay, windowY, front + direction * 0.11, windowWidth - 0.18, windowHeight - 0.18, 0.07, 0, true);
+      box(ink, bay, windowY, front + direction * 0.15, 0.08, windowHeight - 0.18, 0.06);
+      box(trim, x + side * (width / 2 - 0.18), (height - 0.2) / 2, front + direction * 0.1, 0.16, height - 0.2, 0.15);
     }
-    if (label) lettering(scene, label.toUpperCase(), x, height - 0.73, front + direction * 0.15, width * 0.75, 0.8, trim,
+    if (label) lettering(scene, label.toUpperCase(), x, signY, front + direction * 0.29, width * 0.8, signHeight, trim,
       facesNorth ? Math.PI : 0, ink);
     block(x, z, width, depth);
   }
@@ -298,18 +314,29 @@ export function createWorld() {
     box(wave % 2 ? '#9ab2c1' : '#6e8ba4', x, -0.055, z, 0.08 + noise(wave) * 0.18, 0.008,
       1 + noise(wave + 88) * 11, 0.02);
   }
-  box('#8b7882', -126, 0.018, -48, 34, 0.08, 9);
-  box('#777285', -125, 0.016, -63, 32, 0.05, 22);
+  box('#8b7882', -128, 0.004, -48, 41, 0.04, 9);
+  box('#777285', -135, 0.016, -63, 32, 0.05, 22);
   for (let line = 0; line < 9; line++) {
-    box('#c3abb4', -138 + line * 3.4, 0.047, -63, 0.06, 0.012, 7.1);
+    box('#c3abb4', -145 + line * 3.4, 0.047, -63, 0.06, 0.012, 8.8);
   }
-  for (const x of [-134, -125, -116]) {
+  for (let index = 0; index < 7; index++) {
+    const x = -143.3 + index * 3.4;
+    const color = ['#9f7b98', '#7186a1', '#b1a4af'][index % 3];
+    box(color, x, 0.63, -63, 1.8, 0.78, 3.85);
+    box('#54516c', x, 1.1, -63.15, 1.61, 0.36, 1.92);
+    for (const side of [-1, 1]) for (const axle of [-1.21, 1.21]) {
+      box(ink, x + side * 0.85, 0.28, -63 + axle, 0.26, 0.48, 0.62);
+    }
+    block(x, -63, 1.8, 3.85);
+  }
+  for (const x of [-138, -129, -120]) {
     box('#b87c98', x, 1.7, -42.7, 7.2, 2.65, 2.3);
     box('#5c637d', x, 2, -43.88, 6.55, 0.95, 0.08);
     box('#caa6ac', x, 3.07, -42.7, 6.9, 0.14, 2.12);
     for (const axle of [-1.95, 1.95]) {
       add('foliage', ink, x + axle, 0.54, -43.91, 0.84, 0.84, 0.28);
     }
+    block(x, -42.7, 7.2, 2.3);
   }
   for (const railway of [-111, -105]) {
     for (const track of [-1.5, 1.5]) box('#5e515e', railway + track, 0.023, 0, 0.17, 0.1, 148);
@@ -333,6 +360,18 @@ export function createWorld() {
       lamp(start.x + dx * offset - dz * 4.1, start.z + dz * offset + dx * 4.1);
     }
   }
+  const crossingWidth = railwayCrossing.right - railwayCrossing.left;
+  box('#aa919c', railwayCrossing.left + crossingWidth / 2, 0.06, railwayCrossing.z, crossingWidth, 0.029, 5.6);
+  for (const side of [-1, 1]) {
+    box('#f3c8a5', railwayCrossing.left + crossingWidth / 2, 0.079, railwayCrossing.z + side * 2.8, crossingWidth, 0.008, 0.13);
+  }
+  for (const x of [railwayCrossing.left, railwayCrossing.right]) {
+    for (const [from, to] of [[-73, railwayCrossing.z - railwayCrossing.halfWidth], [railwayCrossing.z + railwayCrossing.halfWidth, 76]]) {
+      box('#655565', x, 0.98, (from + to) / 2, 0.09, 0.08, to - from);
+      box('#655565', x, 0.59, (from + to) / 2, 0.09, 0.055, to - from);
+      for (let z = from + 0.24; z < to; z += 5) box('#7a6678', x, 0.55, z, 0.13, 1.16, 0.13);
+    }
+  }
   for (const point of [waypoints.funfair, waypoints.junction, waypoints.central, waypoints.plaza, waypoints.arenaCrossing]) {
     add('disc', '#c1a298', point.x, 0.058, point.z, 12.8, 1, 12.8);
     add('disc', '#b39898', point.x, 0.061, point.z, 4, 1, 4);
@@ -343,6 +382,9 @@ export function createWorld() {
   stage(15, 65, 1.43, Math.PI, 'NIBIRU ARENA', '#ff9d84');
 
   signpost(-69, -47.7, -1.35, ['↑  PROMENADE', '→  BEER HALL']);
+  signpost(-120.4, 57, 0, ['↑  NIBIRU ENTRANCE', '←  TRAIN STATION']);
+  signpost(-150.3, -57, Math.PI, ['↑  PARKING EXIT']);
+  signpost(-125, -50.7, -1.57, ['↑  RAILWAY CROSSING']);
   signpost(-42, -30, -1.55, ['↑  CENTER STAGE', '→  PLANETS MUSEUM']);
   signpost(6.8, -27.2, 0.45, ['↑  CENTER STAGE', '→  NIBIRU ARENA']);
   signpost(77, 38, 0.1, ['↑  CENTER STAGE', '←  NIBIRU ARENA']);
@@ -361,14 +403,15 @@ export function createWorld() {
   for (let support = -8; support <= 8; support += 4) {
     box('#e2a579', -77 + support, 2.46, -28.73, 0.25, 4.1, 0.2, 0, true);
   }
-  lettering(scene, 'NIBIRU BEER HALL', -77, 3.38, -28.85, 15.6, 1.22, gold, Math.PI, ink);
+  lettering(scene, 'NIBIRU BEER HALL', -77, 3.38, -28.93, 15.6, 1.22, gold, Math.PI, ink);
   block(-77, -22, 19, 13);
 
-  for (let i = 0; i < 7; i++) {
-    kiosk(-33 + i * 7.1, -41.5 + i * 0.09, ['GELATO', 'PIZZA', 'STREET FOOD', 'COFFEE', '', 'GRILL', 'NOODLES'][i], [pink, gold, violet][i % 3]);
+  for (let i = 0; i < 6; i++) {
+    kiosk(-33 + i * 7.1, -41.5 + i * 0.09, ['GELATO', 'PIZZA', 'STREET FOOD', 'COFFEE', '', 'GRILL'][i], [pink, gold, violet][i % 3]);
   }
-  for (let i = 0; i < 5; i++) {
-    kiosk(23 + i * 8.6, -40.2, ['', 'FOOD CORNER', '', 'HANGOUT', ''][i], [gold, violet, pink][i % 3]);
+  kiosk(16, -40.9, 'NOODLES', pink);
+  for (let i = 0; i < 4; i++) {
+    kiosk(23 + i * 8.6, -40.2, ['', 'FOOD CORNER', '', 'HANGOUT'][i], [gold, violet, pink][i % 3]);
   }
   for (let i = 0; i < 5; i++) {
     kiosk(14 + i * 7.7, -11.4, ['', 'FOOD COURT', '', '', ''][i], [gold, pink, violet][i % 3]);
@@ -376,6 +419,8 @@ export function createWorld() {
   }
   for (let i = 0; i < 4; i++) kiosk(91.5 + i * 0.6, 3.5 + i * 7.8, ['', 'SEASIDE CAFÉ', '', ''][i], [pink, gold, violet][i % 3], Math.PI);
   for (const building of venueBuildings) addBuilding(building);
+  box('#a8f0d6', -85, 4.65, -3, 1.24, 0.28, 0.18, 0, true);
+  box('#a8f0d6', -85, 4.65, -3, 0.28, 1.24, 0.18, 0, true);
   for (const court of sportCourts) addCourt(court);
 
   const { x: rinkX, z: rinkZ, radius: rinkRadius } = rollerRink;
@@ -421,6 +466,33 @@ export function createWorld() {
     block(x, z, size * 0.82, size * 0.82);
   }
   lettering(scene, 'PLANETS MUSEUM', -46, 2.1, 21, 6.6, 0.92, '#dfd6ff', 1, ink);
+  for (const { x, z, height } of ziplineTowers) {
+    for (const side of [-1, 1]) {
+      for (const end of [-1, 1]) box('#5d4e6b', x + side * 1.28, height / 2, z + end * 1.28, 0.22, height, 0.22);
+      for (let y = 0.8; y + 3.2 < height; y += 3.2) {
+        beam('#8e75ad', new THREE.Vector3(x + side * 1.28, y, z - 1.28),
+          new THREE.Vector3(x + side * 1.28, y + 2.98, z + 1.28), 0.13);
+        beam('#8e75ad', new THREE.Vector3(x - 1.28, y, z + side * 1.28),
+          new THREE.Vector3(x + 1.28, y + 2.98, z + side * 1.28), 0.13);
+      }
+      box('#574569', x + side * 1.42, height - 0.94, z, 0.1, 0.11, 2.74);
+    }
+    box(ink, x, height - 1.58, z, 3.18, 0.27, 3.18);
+    box('#d6b1ff', x, height - 1.55, z - 1.62, 3.2, 0.08, 0.07, 0, true);
+    box('#a286ac', x, 0.05, z, 3.8, 0.1, 3.8);
+    block(x, z, 3, 3);
+  }
+  const cableStart = new THREE.Vector3(ziplineTowers[0].x, ziplineTowers[0].height - 0.3, ziplineTowers[0].z);
+  const cableEnd = new THREE.Vector3(ziplineTowers[1].x, ziplineTowers[1].height - 0.3, ziplineTowers[1].z);
+  let previousCablePoint = cableStart;
+  for (let segment = 1; segment <= 6; segment++) {
+    const ratio = segment / 6;
+    const point = cableStart.clone().lerp(cableEnd, ratio);
+    point.y -= 0.8 * Math.sin(Math.PI * ratio);
+    beam('#d6b1ff', previousCablePoint, point, 0.055, true);
+    previousCablePoint = point;
+  }
+  lettering(scene, 'ZIPLINE', -27, 3.75, -0.41, 3.05, 0.68, '#e3c7ff', Math.PI, ink);
 
   const theatre = new THREE.Mesh(new THREE.SphereGeometry(7, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2),
     new THREE.MeshStandardMaterial({ color: '#ac6b98', roughness: 0.57 }));
@@ -485,6 +557,7 @@ export function createWorld() {
     animate: (seconds: number) => { wheel.rotation.z = seconds * 0.085; },
     canWalk(x: number, z: number) {
       return x > tourBounds.left && x < tourBounds.right && z > tourBounds.top && z < tourBounds.bottom
+        && (x < railwayCrossing.left || x > railwayCrossing.right || Math.abs(z - railwayCrossing.z) < railwayCrossing.halfWidth)
         && !obstacles.some((area) => Math.abs(x - area.x) < area.halfWidth && Math.abs(z - area.z) < area.halfDepth);
     },
   };

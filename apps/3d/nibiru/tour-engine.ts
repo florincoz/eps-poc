@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { TourProgressInterface } from './interfaces/tour-progress.interface';
-import { destinations, distanceBetween, entrances, findRoute, waypoints, type TourDestination, type TourEntrance, type TourPoint } from './layout';
+import { destinations, distanceBetween, findRoute, startPoints, waypoints, type TourDestination, type TourPoint, type TourStart } from './layout';
 import { createWorld } from './world';
 
 export type MoveDirection = 'forward' | 'back' | 'left' | 'right';
@@ -34,7 +34,7 @@ export function tourProgress(
 export function startTour(
   canvas: HTMLCanvasElement,
   destination: TourDestination,
-  entrance: TourEntrance,
+  start: TourStart,
   onProgress: (progress: TourProgressInterface) => void,
   onContextLost: () => void,
 ) {
@@ -46,8 +46,8 @@ export function startTour(
   const { scene, animate, canWalk } = createWorld();
   const camera = new THREE.PerspectiveCamera(67, 1, 0.12, 550);
   camera.rotation.order = 'YXZ';
-  const player: TourPoint = { x: waypoints[entrance].x, z: waypoints[entrance].z };
-  let yaw = entrances[entrance].facing;
+  const player: TourPoint = { x: waypoints[start].x, z: waypoints[start].z };
+  let yaw: number = startPoints[start].facing;
   let pitch = 0.035;
   let aimAtArrival = false;
   let selected = destination;
@@ -237,11 +237,11 @@ export function startTour(
       stopGuidedWalk();
       refreshProgress();
     },
-    restart(entrance: TourEntrance) {
+    restart(start: TourStart) {
       resetInput();
-      player.x = waypoints[entrance].x;
-      player.z = waypoints[entrance].z;
-      yaw = entrances[entrance].facing;
+      player.x = waypoints[start].x;
+      player.z = waypoints[start].z;
+      yaw = startPoints[start].facing;
       pitch = 0.035;
       refreshProgress();
     },

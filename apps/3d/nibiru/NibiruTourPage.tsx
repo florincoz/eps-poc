@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ArrowLeftIcon, ArrowRightIcon, ArrowUpRightIcon, CheckIcon, PinIcon } from '../../app/src/components/Icons';
 import { Link } from '../../app/src/router/router';
-import { destinations, entrances, isDestination, waypoints, type TourDestination, type TourEntrance } from './layout';
+import {
+  destinations, guestServices, isDestination, isStartPoint, startPoints, venueDestinations, waypoints,
+  type TourDestination, type TourStart,
+} from './layout';
 import { TourMap } from './TourMap';
 import { startTour, tourProgress, type MoveDirection } from './tour-engine';
 import './nibiru-tour.css';
@@ -27,14 +30,15 @@ export default function NibiruTourPage({ search }: { search: string }) {
   const eventId = parameters.get('event');
   const requestedStop = parameters.get('destination');
   const initialDestination = isDestination(requestedStop) ? requestedStop : 'stage';
-  const initialEntrance = parameters.get('entrance') === 'seaside' ? 'seaside' : 'rail';
+  const requestedStart = parameters.get('entrance');
+  const initialStart = isStartPoint(requestedStart) ? requestedStart : 'rail';
   const [destination, setDestination] = useState(initialDestination);
-  const [entrance, setEntrance] = useState<TourEntrance>(initialEntrance);
+  const [start, setStart] = useState<TourStart>(initialStart);
   const [mapOpen, setMapOpen] = useState(true);
   const [helpOpen, setHelpOpen] = useState(false);
   const [available, setAvailable] = useState(true);
   const [ready, setReady] = useState(false);
-  const [progress, setProgress] = useState(() => tourProgress(waypoints[initialEntrance], entrances[initialEntrance].facing, initialDestination, false));
+  const [progress, setProgress] = useState(() => tourProgress(waypoints[initialStart], startPoints[initialStart].facing, initialDestination, false));
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<ReturnType<typeof startTour>>();
 
@@ -47,7 +51,7 @@ export default function NibiruTourPage({ search }: { search: string }) {
   useEffect(() => {
     if (!canvas.current) return;
     try {
-      const tour = startTour(canvas.current, initialDestination, initialEntrance, setProgress, () => setAvailable(false));
+      const tour = startTour(canvas.current, initialDestination, initialStart, setProgress, () => setAvailable(false));
       engine.current = tour;
       setReady(true);
       return () => {
@@ -57,18 +61,18 @@ export default function NibiruTourPage({ search }: { search: string }) {
     } catch {
       setAvailable(false);
     }
-  }, [initialDestination, initialEntrance]);
+  }, [initialDestination, initialStart]);
 
   function chooseStop(stop: TourDestination) {
     setDestination(stop);
     if (engine.current && available) engine.current.choose(stop);
-    else setProgress(tourProgress(waypoints[entrance], entrances[entrance].facing, stop, false));
+    else setProgress(tourProgress(waypoints[start], startPoints[start].facing, stop, false));
   }
 
-  function chooseEntrance(gate: TourEntrance) {
-    setEntrance(gate);
-    if (engine.current && available) engine.current.restart(gate);
-    else setProgress(tourProgress(waypoints[gate], entrances[gate].facing, destination, false));
+  function chooseStart(point: TourStart) {
+    setStart(point);
+    if (engine.current && available) engine.current.restart(point);
+    else setProgress(tourProgress(waypoints[point], startPoints[point].facing, destination, false));
   }
 
   return (
@@ -103,9 +107,10 @@ export default function NibiruTourPage({ search }: { search: string }) {
             <TourMap progress={progress} destination={destination} />
             <label className="tour-map__start">
               <span>Start at</span>
-              <select value={entrance} onChange={(event) => chooseEntrance(event.target.value as TourEntrance)}>
-                <option value="rail">Railway entrance</option>
-                <option value="seaside">Seaside entrance</option>
+              <select value={start} onChange={(event) => chooseStart(event.target.value as TourStart)}>
+                {(Object.keys(startPoints) as TourStart[]).map((point) => (
+                  <option key={point} value={point}>{waypoints[point].label}</option>
+                ))}
               </select>
             </label>
             <a href={officialMap} target="_blank" rel="noreferrer" className="tour-map__official">Official Nibiru map <ArrowUpRightIcon /></a>
@@ -133,7 +138,12 @@ export default function NibiruTourPage({ search }: { search: string }) {
             <label>
               <span>Destination</span>
               <select value={destination} onChange={(event) => chooseStop(event.target.value as TourDestination)}>
-                {Object.entries(destinations).map(([key, stop]) => <option key={key} value={key}>{stop.label}</option>)}
+                <optgroup label="Venue & attractions">
+                  {Object.entries(venueDestinations).map(([key, stop]) => <option key={key} value={key}>{stop.label}</option>)}
+                </optgroup>
+                <optgroup label="Guest services">
+                  {Object.entries(guestServices).map(([key, stop]) => <option key={key} value={key}>{stop.label}</option>)}
+                </optgroup>
               </select>
             </label>
             {available && (
