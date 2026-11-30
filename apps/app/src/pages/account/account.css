@@ -1,0 +1,332 @@
+.account-page {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 112px 24px 40px;
+}
+
+.account-hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  padding: 34px;
+  overflow: hidden;
+  overflow: clip;
+  border: 1px solid var(--border-strong);
+  border-radius: 30px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015));
+  animation: rise-in 0.6s var(--ease-out);
+}
+
+.account-hero .eyebrow {
+  margin-bottom: 6px;
+}
+
+.account-hero .display {
+  overflow-wrap: anywhere;
+}
+
+.account-hero .muted {
+  margin-top: 8px;
+  font-size: 0.92rem;
+}
+
+.account-hero__glow {
+  position: absolute;
+  top: -140px;
+  right: -120px;
+  z-index: -1;
+  width: 380px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 106, 61, 0.28), rgba(155, 123, 255, 0.18) 45%, transparent 70%);
+  filter: blur(10px);
+}
+
+.account-tabs {
+  display: flex;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 28px 0 28px;
+  padding: 5px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.account-tabs__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  white-space: nowrap;
+  transition:
+    color 0.2s,
+    background 0.2s;
+}
+
+.account-tabs__item:hover {
+  color: var(--text);
+}
+
+.account-tabs__item.is-active {
+  background: var(--text);
+  color: #0b0910;
+  font-weight: 500;
+}
+
+.account-content {
+  animation: rise-in 0.45s var(--ease-out);
+}
+
+.assigned-events {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+.count-badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.ticket-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ticket {
+  display: grid;
+  grid-template-columns: 70px 1px 104px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px;
+  padding: 14px 20px 14px 14px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+  transition:
+    border-color 0.25s,
+    transform 0.35s var(--ease-out),
+    box-shadow 0.35s;
+}
+
+.ticket:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+  box-shadow: 0 24px 50px -30px rgba(255, 106, 61, 0.45);
+}
+
+.ticket.is-past {
+  opacity: 0.6;
+}
+
+.ticket--skeleton {
+  height: 104px;
+  border: 0;
+}
+
+.ticket__date {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.ticket__date span {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ember-soft);
+}
+
+.ticket__date span:last-child {
+  color: var(--text-faint);
+}
+
+.ticket__date strong {
+  font-family: var(--font-serif);
+  font-size: 2.3rem;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.ticket__perforation {
+  align-self: stretch;
+  border-left: 2px dashed rgba(255, 255, 255, 0.12);
+}
+
+.ticket__cover {
+  width: 104px;
+  height: 76px;
+  border-radius: 14px;
+}
+
+.ticket__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ticket__timing {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.ticket__timing.is-live {
+  color: var(--mint);
+}
+
+.ticket__title {
+  overflow: hidden;
+  font-family: var(--font-serif);
+  font-size: 1.5rem;
+  font-weight: 400;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ticket__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.ticket__meta span,
+.ticket__stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ticket__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.ticket__stats {
+  display: flex;
+  gap: 12px;
+  color: var(--text-faint);
+  font-size: 0.8rem;
+}
+
+.ticket__open {
+  color: var(--text-faint);
+  transition:
+    color 0.25s,
+    transform 0.25s var(--ease-out);
+}
+
+.ticket:hover .ticket__open {
+  color: var(--ember);
+  transform: translateX(3px);
+}
+
+.status-pill {
+  padding: 4px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.status-pill--going {
+  border-color: rgba(99, 230, 176, 0.45);
+  background: rgba(99, 230, 176, 0.13);
+  color: var(--mint);
+}
+
+.status-pill--declined {
+  color: var(--text-faint);
+}
+
+.status-pill--loading {
+  opacity: 0.55;
+}
+
+.settings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 640px;
+  padding: 30px;
+  border: 1px solid var(--border);
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.settings-card__header .panel-title {
+  margin-bottom: 4px;
+}
+
+.settings-card__header .muted {
+  font-size: 0.92rem;
+}
+
+.settings-card__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.settings-card--danger {
+  border-color: rgba(255, 107, 107, 0.22);
+}
+
+@media (max-width: 720px) {
+  .account-hero {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 26px;
+  }
+
+  .ticket {
+    grid-template-columns: 56px 1px minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .ticket__cover {
+    display: none;
+  }
+
+  .ticket__side {
+    flex-direction: row;
+    grid-column: 3;
+    align-items: center;
+    justify-content: flex-start;
+  }
+
+  .ticket__open {
+    display: none;
+  }
+}
