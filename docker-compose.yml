@@ -7,7 +7,7 @@ x-database-environment: &database-environment
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     environment:
       POSTGRES_DB: "${SQL_DATABASE_DATABASE:-eps}"
       POSTGRES_USER: "${SQL_DATABASE_USERNAME:-eps}"
@@ -36,6 +36,8 @@ services:
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       OPENAI_INFERENCE_MODEL: "${OPENAI_INFERENCE_MODEL:-}"
       OPENAI_EMBEDDING_MODEL: "${OPENAI_EMBEDDING_MODEL:-}"
+      VOYAGE_API_KEY: "${VOYAGE_API_KEY:-}"
+      VOYAGE_RERANK_MODEL: "${VOYAGE_RERANK_MODEL:-}"
     ports:
       - "127.0.0.1:3000:3000"
 

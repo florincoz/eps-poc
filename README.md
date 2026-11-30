@@ -31,7 +31,7 @@ docker compose up -d --wait postgres
 npm run migration:run
 ```
 
-The connection uses the `SQL_DATABASE_*` settings in `.env.example`. The migrations create the event, customer, merchant, login history, and office access tables. Existing events keep their publication status and stay unowned until ownership is assigned separately.
+The connection uses the `SQL_DATABASE_*` settings in `.env.example`. The migrations create the event, customer, merchant, login history, and office access tables. Existing events keep their publication status and stay unowned until ownership is assigned separately. Compose runs PostgreSQL 16 with pgvector. A separately managed PostgreSQL instance needs the `vector` extension available before applying the search migration.
 
 Events support physical and online locations, a time zone, an optional capacity, and ordered images. The first image is the cover. Assigned customers can RSVP to and like published events. Removing an assignment removes its RSVP and like while preserving the assignment history.
 
@@ -45,7 +45,13 @@ Send the returned access token as `Authorization: Bearer <token>` on protected r
 
 ## Customer API
 
-The customer API runs on port 3000. Anyone can search published events with `GET /events?q=concert&limit=20&offset=0` or load one with `GET /events/:eventId`. The detail response includes images and counts for attendance and likes.
+The customer API runs on port 3000. Anyone can browse published events with `GET /events`, search with `GET /events?q=family-friendly+live+music+in+Bucharest&limit=20&offset=0`, or load one with `GET /events/:eventId`. The detail response includes images and counts for attendance and likes.
+
+### Smart event search
+
+Set `OPENAI_API_KEY` and `VOYAGE_API_KEY` in `.env`. The customer API uses `OPENAI_EMBEDDING_MODEL` to embed event text and search queries. It uses `VOYAGE_RERANK_MODEL` to rerank the combined keyword and vector matches. The defaults are listed in `.env.example`. Search responses use the existing event array and support pagination across up to 100 ranked candidates. Query text can be up to 500 characters. Provider calls use up to 2,000 characters of event text, with the event name, location, and dates first.
+
+The migration queues existing events. The customer API's background worker embeds new events and changes to searchable fields every few seconds. Only published events enter the search results. Keyword search works while embeddings are pending or OpenAI is unavailable. If Voyage is unavailable, the API returns candidates in their combined retrieval order.
 
 | Method | Route | Access and request |
 | --- | --- | --- |

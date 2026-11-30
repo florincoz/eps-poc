@@ -14,6 +14,8 @@ import {
   EventLikeEntity,
   EventLikeRepository,
   EventRepository,
+  EventSearchDocumentEntity,
+  EventSearchRepository,
   EventViewRepository,
 } from '@eps-nibiru/eps-db';
 import { Module } from '@nestjs/common';
@@ -27,6 +29,7 @@ const repositories = EpsSqlDatabaseModule.forFeature(
     EventAttendeeEntity,
     EventImageEntity,
     EventLikeEntity,
+    EventSearchDocumentEntity,
   ],
   [
     CustomerRepository,
@@ -36,6 +39,7 @@ const repositories = EpsSqlDatabaseModule.forFeature(
     EventAttendanceRepository,
     EventImageRepository,
     EventLikeRepository,
+    EventSearchRepository,
     EventViewRepository,
   ],
 );

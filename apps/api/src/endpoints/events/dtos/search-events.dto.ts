@@ -6,6 +6,6 @@ export class SearchEventsDto extends PageQueryDto {
   @IsOptional()
   @Transform(trimText)
   @IsString()
-  @MaxLength(120)
+  @MaxLength(500)
   q?: string;
 }

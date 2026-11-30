@@ -11,6 +11,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import { CurrentCustomer } from '../../common/authentication/current-account.decorators';
 import { CustomerAuthGuard } from '../../common/authentication/customer-auth.guard';
 import { SearchEventsDto } from './dtos/search-events.dto';
@@ -26,6 +27,7 @@ export class EventsController {
   ) {}
 
   @Get()
+  @UseGuards(ThrottlerGuard)
   list(@Query() query: SearchEventsDto) {
     return this.catalog.listPublic(query.q, query.limit, query.offset);
   }

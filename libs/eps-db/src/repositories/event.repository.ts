@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, IsNull, Not, Repository, type FindOptionsWhere } from 'typeorm';
+import { Brackets, In, IsNull, Not, Repository, type FindOptionsWhere } from 'typeorm';
 import { CustomerEventEntity } from '../entities/customer-event.entity';
 import { CustomerEntity } from '../entities/customer.entity';
 import { EventAttendeeEntity } from '../entities/event-attendee.entity';
@@ -83,6 +83,10 @@ export class EventRepository {
 
   findPublishedById(id: string): Promise<EventEntity | null> {
     return this.events.findOneBy({ id, status: EventStatusEnum.Published });
+  }
+
+  findPublishedByIds(ids: string[]): Promise<EventEntity[]> {
+    return this.events.findBy({ id: In(ids), status: EventStatusEnum.Published });
   }
 
   listPublished(search: string | undefined, limit: number, offset: number): Promise<EventEntity[]> {
