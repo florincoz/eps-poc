@@ -4,13 +4,17 @@
     "module": "NodeNext",
     "lib": ["ES2022"],
     "types": ["node"],
+    "rootDir": ".",
     "outDir": "dist",
     "sourceMap": true,
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
     "esModuleInterop": true,
     "strict": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "paths": {
+      "@eps-nibiru/openai": ["./libs/openai/src"]
+    }
   },
   "include": ["apps/api/src", "apps/*-api/src", "libs"]
 }

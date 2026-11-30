@@ -22,4 +22,14 @@ Use Node.js 24 and run `npm ci` from the repository root. Start an application w
 
 The frontends render empty pages and the APIs return HTTP 404. Each API accepts a `PORT` environment variable to override its default port.
 
+## OpenAI
+
+Copy `.env.example` to `.env` and set `OPENAI_API_KEY` to make OpenAI requests. Both `npm run dev:api` and Docker Compose load these settings for the main API. Set `OPENAI_INFERENCE_MODEL` or `OPENAI_EMBEDDING_MODEL` to override the defaults in the example file.
+
+Import `OpenAiModule` from `@eps-nibiru/openai` into the Nest module that needs it. Inject `OpenAiInferenceService` to call `generateText(prompt, options)` with an optional model, system instruction, and output token limit. Inject `OpenAiEmbeddingsService` to call `embed(query)` or `embedMany(documents)`. Both embedding methods use the same configured model so query vectors can be compared with indexed vectors.
+
+## Docker
+
+Run `docker compose up --build` from the repository root to build and start all seven apps. Compose publishes the ports in the table on `127.0.0.1`. Use `docker compose down` to stop and remove the stack.
+
 See [AGENTS.md](AGENTS.md) for code organization conventions.

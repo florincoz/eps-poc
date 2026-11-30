@@ -45,6 +45,15 @@
       "compilerOptions": {
         "tsConfigPath": "apps/billing-api/tsconfig.app.json"
       }
+    },
+    "openai": {
+      "type": "library",
+      "root": "libs/openai",
+      "entryFile": "index",
+      "sourceRoot": "libs/openai/src",
+      "compilerOptions": {
+        "tsConfigPath": "libs/openai/tsconfig.lib.json"
+      }
     }
   }
 }

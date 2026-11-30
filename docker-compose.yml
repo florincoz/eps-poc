@@ -1,0 +1,53 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      OPENAI_INFERENCE_MODEL: "${OPENAI_INFERENCE_MODEL:-}"
+      OPENAI_EMBEDDING_MODEL: "${OPENAI_EMBEDDING_MODEL:-}"
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  app:
+    build:
+      context: .
+      dockerfile: apps/app/Dockerfile
+    ports:
+      - "127.0.0.1:5173:8080"
+
+  dashboard-api:
+    build:
+      context: .
+      dockerfile: apps/dashboard-api/Dockerfile
+    ports:
+      - "127.0.0.1:3001:3001"
+
+  dashboard-app:
+    build:
+      context: .
+      dockerfile: apps/dashboard-app/Dockerfile
+    ports:
+      - "127.0.0.1:5174:8080"
+
+  office-api:
+    build:
+      context: .
+      dockerfile: apps/office-api/Dockerfile
+    ports:
+      - "127.0.0.1:3002:3002"
+
+  office-app:
+    build:
+      context: .
+      dockerfile: apps/office-app/Dockerfile
+    ports:
+      - "127.0.0.1:5175:8080"
+
+  billing-api:
+    build:
+      context: .
+      dockerfile: apps/billing-api/Dockerfile
+    ports:
+      - "127.0.0.1:3003:3003"
