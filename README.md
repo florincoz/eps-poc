@@ -20,7 +20,21 @@ Proof-of-concept monorepo with NestJS APIs and React frontends built with Vite.
 
 Use Node.js 24 and run `npm ci` from the repository root. Start an application with its development command above, or run `npm run build` to build all seven.
 
-The frontends render empty pages. Each API accepts a `PORT` environment variable to override its default port.
+Each API accepts a `PORT` environment variable to override its default port.
+
+## Frontends
+
+| App | What it does | API setting |
+| --- | --- | --- |
+| `apps/app` | EventCore guest site: landing page with smart search by description and a featured event, event pages where guests reserve a spot and like events, sign in, registration, and an account area with assigned events, profile, and password settings. | `VITE_API_URL`, default `http://localhost:3000` |
+| `apps/dashboard-app` | Organizer dashboard to create and edit events, manage ordered photos, view guest lists, and read analytics for all events or one event: ticket revenue, activity, funnel, search demand, forecasts, and recommended actions. | `VITE_DASHBOARD_API_URL`, default `http://localhost:3001` |
+| `apps/office-app` | Office review queue to approve pending organizer events and remove events, plus platform analytics with revenue and activity by organizer, search health, and supply gaps. It uses a cool colour theme so it is not mistaken for the organizer dashboard. | `VITE_OFFICE_API_URL`, default `http://localhost:3002` |
+
+The platform name, the festivals it credits, and the featured event live in each app's `src/brand.ts`. The landing page spotlights the first upcoming published event whose name contains the featured name. Set `VITE_APP_URL` and `VITE_DASHBOARD_URL` to change the cross-links between the apps. The Docker images serve each frontend with a fallback to `index.html`, so direct links such as `/events/:eventId` work.
+
+To fill an empty database with demo events, start the three APIs, create an office administrator, and run `node --env-file=.env scripts/seed-demo-events.mjs`. The script creates an organizer, 19 events with photos, approves them through the office API, and adds guests with reserved spots and likes. The Nibiru and Beach, Please! listings use placeholder dates, venues and copy. It prints the demo guest account it creates; the passwords are in the script. Smart search ranks by meaning when `OPENAI_API_KEY` and `VOYAGE_API_KEY` are set; otherwise it falls back to keyword matching.
+
+The analytics pages chart with Recharts. To give them history on a local demo database, run `ANALYTICS_DEMO=1 node --env-file=.env scripts/seed-demo-analytics.mjs` after the event seed. It backdates tracking and adds about eight weeks of synthetic browsing, searches, reservations and likes, ten past "Jazz in the Attic" editions so forecasts have comparable events, and two festival organizer accounts. Then run `ANALYTICS_DEMO=1 node --env-file=.env scripts/seed-demo-revenue.mjs` to record synthetic ticket sales and refunds through the office billing API. Both scripts refuse to run without `ANALYTICS_DEMO=1`.
 
 ## Database
 
