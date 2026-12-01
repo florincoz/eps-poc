@@ -4,6 +4,7 @@ import { EmptyState } from './components/StateViews';
 import { EventReviewPage } from './pages/event-review/EventReviewPage';
 import { PaymentProvidersPage } from './pages/payment-providers/PaymentProvidersPage';
 import { QueuePage } from './pages/queue/QueuePage';
+import { ResaleFeesPage } from './pages/resale-fees/ResaleFeesPage';
 import { Link, useLocationPath } from './router/router';
 import { AuthScreen } from './session/AuthScreen';
 import { OfficeSessionProvider, useOfficeSession } from './session/OfficeSessionProvider';
@@ -44,6 +45,9 @@ function CurrentPage() {
         <MissionControlPage />
       </Suspense>
     );
+  }
+  if (pathname === '/resale-fees') {
+    return <ResaleFeesPage />;
   }
   const analyticsMatch = /^\/events\/([^/]+)\/analytics$/.exec(pathname);
   if (analyticsMatch) {

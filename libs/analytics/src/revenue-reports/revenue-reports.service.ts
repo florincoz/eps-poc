@@ -6,10 +6,12 @@ import type { AnalyticsQueryDto } from '../dtos/analytics-query.dto';
 function currencyTotals({
   currency, paidTickets, refundedTickets, netPaidTickets, grossTicketRevenueMinor, refundedTicketRevenueMinor,
   netTicketRevenueMinor, officeFeesAccruedMinor, officeFeesReversedMinor, netOfficeFeeRevenueMinor,
-}: EventRevenueRowInterface) {
+  resoldTickets, resaleFeeRevenueMinor, totalPlatformFeeRevenueMinor,
+}: EventRevenueRowInterface, includeResale: boolean) {
   return {
     currency, paidTickets, refundedTickets, netPaidTickets, grossTicketRevenueMinor, refundedTicketRevenueMinor,
     netTicketRevenueMinor, officeFeesAccruedMinor, officeFeesReversedMinor, netOfficeFeeRevenueMinor,
+    ...(includeResale ? { resoldTickets, resaleFeeRevenueMinor, totalPlatformFeeRevenueMinor } : {}),
   };
 }
 
@@ -23,16 +25,17 @@ export class RevenueReportsService {
       throw new NotFoundException('Event not found');
     }
     const rows = await this.revenue.report(window);
+    const isOffice = merchantId === null;
     return {
       window: publicWindow(window),
       feeBasis: 'net_paid_tickets',
-      totals: rows.filter(({ dimension }) => dimension === 'total').map(currencyTotals),
+      totals: rows.filter(({ dimension }) => dimension === 'total').map((row) => currencyTotals(row, isOffice)),
       byEvent: rows.filter(({ dimension }) => dimension === 'event').map((row) => ({
-        eventId: row.eventId, eventName: row.eventName, merchantId: row.merchantId, ...currencyTotals(row),
+        eventId: row.eventId, eventName: row.eventName, merchantId: row.merchantId, ...currencyTotals(row, isOffice),
       })),
-      ...(merchantId === null ? {
-        byOrganizer: rows.filter(({ dimension }) => dimension === 'organizer').map((row) => ({
-          merchantId: row.merchantId, organizerName: row.organizerName, ...currencyTotals(row),
+      ...(isOffice ? {
+        byOrganizer: rows.filter(({ dimension, merchantId: organizerId }) => dimension === 'organizer' && organizerId !== null).map((row) => ({
+          merchantId: row.merchantId, organizerName: row.organizerName, ...currencyTotals(row, true),
         })),
       } : {}),
     };

@@ -5,6 +5,7 @@ export interface CheckoutPaymentInterface {
   eventId: string;
   customerId: string;
   holdId: string;
+  resaleListingId: string | null;
   inventoryId: string;
   items: CheckoutPaymentLineInterface[];
   currency: string;

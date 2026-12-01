@@ -202,12 +202,15 @@ Revenue is available as soon as records are saved. Reports group `totals` and `b
 
 The office event review page lets authorized staff set a fee for the event or its organizer. An event fee overrides the organizer default. Set an event rate to zero to exempt that event or clear the override to use the organizer default. Changes apply to payments completed from the revision's effective time. Refunds reverse the original fee for each refunded ticket. A partial money refund with zero refunded tickets leaves the fee in place. Office revenue represents fees accrued on paid tickets after reversals. Cash collection and organizer payouts require a payment integration.
 
+**Office → Resale fees** sets the marketplace-wide seller percentage, which starts at 5%. An edit applies to listings published afterward. Each existing listing keeps its quoted fee. **Office → Analytics → Ticket revenue** shows primary ticket fees net of reversals, resale fees on completed transfers, and total platform fees. Sale prices on the marketplace stay separate from primary ticket revenue. The organizer analytics API continues to report primary ticket revenue and fees.
+
 | Method | Office API route | Permission and payload |
 | --- | --- | --- |
 | POST | `/billing/ticket-payments` | `billing.payments.write`. Send `eventId`, `source`, `externalPaymentId`, `currency`, `ticketCount`, `amountMinor`, and `paidAt`. The event determines the organizer. |
 | POST | `/billing/ticket-payments/:paymentId/refunds` | `billing.payments.write`. Send `externalRefundId`, `refundedTickets`, `amountMinor`, and `refundedAt`. |
 | GET, PUT, DELETE | `/billing/organizers/:merchantId/fee` | `billing.fees.manage`. PUT accepts `{ "currency": "RON", "perTicketMinor": 150 }`. DELETE clears the default. |
 | GET, PUT, DELETE | `/billing/events/:eventId/fee` | `billing.fees.manage`. PUT accepts the same fee fields. DELETE clears the override. |
+| GET, PUT | `/billing/resale-fee` | `billing.fees.manage`. PUT accepts `{ "rateBasisPoints": 500 }` for a 5% seller fee. |
 
 The migration grants these permissions to `office-admin`. An authorized importer or office user submits completed sales and refunds from an external ticketing source. Use the upstream payment and refund IDs on retries. An identical retry returns the original record. A reused reference with different data, or refunds exceeding the payment amount or ticket count, returns `409`. Dates are ISO timestamps with a UTC offset. Send monetary amounts as integer minor units and use an uppercase three-letter currency code.
 
@@ -256,6 +259,12 @@ After applying the database migrations, sign in to Office as an administrator an
 The Office API hosts a shared in-memory simulation per API instance. Restarting the process resets the run. The waiting room shuffles eligible arrivals from the first 10 simulated seconds before admitting anyone. Later arrivals are shuffled in one-second batches and join behind the existing queue. The waiting room admits up to 125 visitors per simulated second into a maximum of 2,500 simultaneous checkouts. The dashboard shows simulated traffic, resource health, reservations, cumulative payment declines by processor, and recovery events. The scenario models its own inventory and providers independently of live customer orders and office provider settings.
 
 Use the **Launch timeline** time slider to inspect the waiting room, available, held, and sold tickets, and confirmed successes and failures for each processor at the same simulated time. The ticket counts reflect units of inventory, and each successful payment can cover multiple tickets. In-flight payments appear as reconciling until an outcome is confirmed.
+
+## Ticket wallet, official resale, and venue check-in
+
+Guests can open **My tickets** for a rotating admission code or list eligible tickets for sale. The wallet automatically saves tickets on the device for offline use. Buyers use the **Official resale marketplace** and go through the same mocked payment flow. In Office, open a published paid event and find **Venue check-in** to prepare the venue roster and import admissions.
+
+See the [resale and venue check-in guide](docs/ticket-resale-and-venue-checkin.md) for signing keys, venue setup, and the offline rehearsal.
 
 ## OpenAI
 

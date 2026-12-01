@@ -7,8 +7,12 @@ import type { TicketPaymentInterface } from '../../api/interfaces/ticket-payment
 import {
   cancelTicketHold, getTicketHold, getTicketHoldWindow, getTicketPayment, getTicketTiers, reserveTickets, startTicketPayment,
 } from '../../api/ticket-checkout-api';
+import { CheckoutPaymentDialog } from '../../components/CheckoutPaymentDialog';
 import { Dialog } from '../../components/Dialog';
 import { useSession } from '../../session/SessionProvider';
+import { Link } from '../../router/router';
+import { formatTicketPrice as formatPrice } from '../../utils/ticket-price';
+import { saveLatestWallet } from '../tickets/ticket-wallet-storage';
 import { LikeControl } from './LikeControl';
 
 type SavedRequest = { id: string; selection: string };
@@ -39,12 +43,6 @@ function saveRequest(key: string, request: SavedRequest | null): void {
   }
 }
 
-function formatPrice(minor: number, currency: string): string {
-  const formatter = new Intl.NumberFormat(undefined, { style: 'currency', currency });
-  const fractionDigits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
-  return formatter.format(minor / 10 ** fractionDigits);
-}
-
 export function TicketCheckoutPanel({ event, onLikeChanged }: {
   event: EventDetailsInterface;
   onLikeChanged: () => Promise<void>;
@@ -54,6 +52,7 @@ export function TicketCheckoutPanel({ event, onLikeChanged }: {
   return (
     <div className="rsvp-card ticket-checkout">
       <TicketSelection key={storageKey} event={event} storageKey={storageKey} />
+      <Link to={`/resale?eventId=${encodeURIComponent(event.id)}`} className="text-link">Official resale for this event</Link>
       <div className="rsvp-card__divider" />
       <LikeControl event={event} onLikeChanged={onLikeChanged} />
     </div>
@@ -63,10 +62,13 @@ export function TicketCheckoutPanel({ event, onLikeChanged }: {
 function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; storageKey: string }) {
   const { session, requestSignIn, handleProtectedError } = useSession();
   const accessToken = session?.accessToken;
+  const userId = session?.profile.id;
   const [catalog, setCatalog] = useState<PublicTicketTiersInterface | null>(null);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [cart, setCart] = useState<{ hold: TicketHoldInterface; deadline: number } | null>(null);
   const [payment, setPayment] = useState<TicketPaymentInterface | null>(null);
+  const [isPaymentOpen, setIsPaymentOpen] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
   const [remaining, setRemaining] = useState(0);
   const [holdWindow, setHoldWindow] = useState<{ holdUntil: number; retryAt: number } | null>(null);
   const [retryRemaining, setRetryRemaining] = useState(0);
@@ -81,6 +83,12 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
   const paymentRequest = useRef<string | null>(null);
   const paymentStatus = payment?.status;
   const holdId = cart?.hold.id;
+
+  useEffect(() => {
+    if (paymentStatus === 'paid' && userId && accessToken) {
+      void saveLatestWallet(userId, accessToken).catch(() => undefined);
+    }
+  }, [accessToken, paymentStatus, userId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -108,6 +116,7 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
     ]).then(([hold, savedPayment]) => {
       if (controller.signal.aborted) return;
       setPayment(savedPayment);
+      if (savedPayment?.status === 'processing') setIsPaymentOpen(true);
       if (hold && (hold.status === 'active' || hold.status === 'processing' || savedPayment?.status === 'processing')) {
         const deadline = Date.now() + hold.expiresAt - hold.serverTime;
         setCart({ hold, deadline });
@@ -235,6 +244,7 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
     setError(null);
     setNotice(null);
     setPayment(null);
+    setPaymentError(null);
     paymentRequest.current = null;
     try {
       const hold = await reserveTickets(event.id, pending.id, accessToken, items);
@@ -267,12 +277,15 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
     paymentRequest.current = requestId;
     setWorking(true);
     setError(null);
+    setPayment(null);
+    setPaymentError(null);
+    setIsPaymentOpen(true);
     try {
       const result = await startTicketPayment(event.id, cart.hold.id, accessToken, requestId);
       if (result.status !== 'processing') paymentRequest.current = null;
       setPayment(result);
     } catch (failure) {
-      if (!handleProtectedError(failure)) setError(describeError(failure));
+      if (!handleProtectedError(failure)) setPaymentError(describeError(failure));
     } finally {
       setWorking(false);
     }
@@ -289,6 +302,7 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
       saveRequest(storageKey, null);
       setCart(null);
       setPayment(null);
+      setPaymentError(null);
       setNotice(hold.status === 'expired' ? 'Your ticket hold expired.' : 'Your ticket hold was released.');
       setRefresh((current) => current + 1);
     } catch (failure) {
@@ -300,6 +314,9 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
 
   const totalQuantity = Object.values(quantities).reduce((total, quantity) => total + quantity, 0);
   const isProcessing = cart?.hold.status === 'processing';
+  const paymentMessage = paymentError ?? payment?.message;
+  const dialogStatus = paymentStatus === 'paid' ? 'paid'
+    : paymentError || paymentStatus === 'failed' || paymentStatus === 'refunded' ? 'failed' : 'processing';
   const now = Date.now();
   const hasOpenTier = catalog?.tiers.some((tier) =>
     now >= Date.parse(tier.saleStartsAt) && now < Date.parse(tier.saleEndsAt) && tier.available > 0);
@@ -309,12 +326,14 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
       <h2 className="rsvp-card__title">Tickets</h2>
       {notice && <p className="muted" role="status">{notice}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      {payment?.message && <p className="form-error" role="alert">{payment.message}</p>}
+      {!isPaymentOpen && paymentMessage && <p className="form-error" role="alert">{paymentMessage}</p>}
+      {isPaymentOpen && <CheckoutPaymentDialog status={dialogStatus} message={paymentMessage} onClose={() => setIsPaymentOpen(false)} />}
       {payment?.status === 'paid' ? (
-        <div className="ticket-checkout__cart" role="status">
-          <strong>Mock payment complete</strong>
-          <p>{payment.ticketIds.length} {payment.ticketIds.length === 1 ? 'ticket confirmed' : 'tickets confirmed'}{payment.provider ? ` with ${payment.provider}` : ''}.</p>
+        <div className="ticket-checkout__cart">
+          <strong>{isPaymentOpen ? 'Order confirmed' : 'Payment completed'}</strong>
+          <p>{payment.ticketIds.length} {payment.ticketIds.length === 1 ? 'ticket confirmed' : 'tickets confirmed'}.</p>
           <p className="muted">Order reference {payment.id.slice(0, 8).toUpperCase()}</p>
+          <Link to="/tickets" className="button button--primary">Open My tickets</Link>
           <button type="button" className="button button--ghost" onClick={() => {
             request.current = null;
             saveRequest(storageKey, null);
@@ -324,9 +343,10 @@ function TicketSelection({ event, storageKey }: { event: EventDetailsInterface; 
           }}>Hold more tickets</button>
         </div>
       ) : payment?.status === 'processing' ? (
-        <div className="ticket-checkout__cart" role="status">
-          <strong>{payment.verifying ? 'Verifying mock payment' : 'Processing mock payment'}</strong>
-          <p>{payment.provider ? `Waiting for ${payment.provider}.` : 'Preparing your mock payment.'} Your tickets are held while we check.</p>
+        <div className="ticket-checkout__cart">
+          <strong>Processing payment</strong>
+          <p>Your tickets are held while we confirm your payment.</p>
+          {!isPaymentOpen && <button type="button" className="button button--ghost" onClick={() => setIsPaymentOpen(true)}>View payment status</button>}
         </div>
       ) : cart ? (
         <div className="ticket-checkout__cart">

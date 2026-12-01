@@ -814,6 +814,16 @@
   grid-column: span 2;
 }
 
+.platform-fee-breakdown {
+  display: grid;
+  gap: 8px;
+}
+
+.revenue-tile--fee-total {
+  border-color: color-mix(in srgb, var(--ember) 34%, transparent);
+  background: color-mix(in srgb, var(--ember) 7%, transparent);
+}
+
 .revenue-tile {
   display: flex;
   flex-direction: column;

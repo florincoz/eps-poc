@@ -61,6 +61,7 @@ export function SiteHeader() {
   }
 
   const isOnDiscover = path === '/' || path.startsWith('/?');
+  const isOnResale = path.split('?')[0] === '/resale';
 
   return (
     <header className={`site-header ${isScrolled ? 'is-scrolled' : ''}`}>
@@ -70,11 +71,14 @@ export function SiteHeader() {
         </Link>
 
         <nav className="site-header__nav" aria-label="Main">
-          <Link to="/" className={`nav-link ${isOnDiscover ? 'is-active' : ''}`}>
+          <Link to="/" className={`nav-link nav-link--desktop ${isOnDiscover ? 'is-active' : ''}`}>
             Discover
           </Link>
+          <Link to="/resale" className={`nav-link ${isOnResale ? 'is-active' : ''}`} aria-current={isOnResale ? 'page' : undefined}>
+            Resale
+          </Link>
           {session && (
-            <Link to="/account" className={`nav-link ${path.startsWith('/account') ? 'is-active' : ''}`}>
+            <Link to="/account" className={`nav-link nav-link--desktop ${path.startsWith('/account') ? 'is-active' : ''}`}>
               My events
             </Link>
           )}
@@ -102,6 +106,9 @@ export function SiteHeader() {
                   </div>
                   <Link to="/account" role="menuitem" className="account-menu__item">
                     <TicketIcon /> My events
+                  </Link>
+                  <Link to="/tickets" role="menuitem" className="account-menu__item">
+                    <TicketIcon /> My tickets
                   </Link>
                   <Link to="/account?section=profile" role="menuitem" className="account-menu__item">
                     <UserIcon /> Account settings

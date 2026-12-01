@@ -7,4 +7,6 @@ export interface ModeratedEventDetailsInterface extends ModeratedEventInterface 
   images: EventImageInterface[];
   attendeeCount: number;
   likeCount: number;
+  hasPaidTicketing: boolean;
+  gatesFrozenAt: string | null;
 }

@@ -30,9 +30,12 @@ describe('ModerateEventsService', () => {
   });
 
   it('shows the organizer email without leaking the merchant record', async () => {
-    setup.events.findForModeration.mockResolvedValue({ id: 'event-1', merchant: { email: 'organizer@example.test', passwordHash: 'x' } });
+    const gatesFrozenAt = new Date();
+    setup.events.findForModeration.mockResolvedValue({
+      id: 'event-1', merchant: { email: 'organizer@example.test', passwordHash: 'x' }, ticketInventoryId: 'private-inventory', gatesFrozenAt,
+    });
     const details = await setup.service.find('event-1');
-    expect(details).toEqual({ id: 'event-1', images: [], organizerEmail: 'organizer@example.test' });
+    expect(details).toEqual({ id: 'event-1', images: [], organizerEmail: 'organizer@example.test', hasPaidTicketing: true, gatesFrozenAt });
   });
 
   it('reports removing a missing event', async () => {

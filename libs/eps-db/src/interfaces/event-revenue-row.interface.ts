@@ -14,4 +14,7 @@ export interface EventRevenueRowInterface {
   officeFeesAccruedMinor: string;
   officeFeesReversedMinor: string;
   netOfficeFeeRevenueMinor: string;
+  resoldTickets: number;
+  resaleFeeRevenueMinor: string;
+  totalPlatformFeeRevenueMinor: string;
 }

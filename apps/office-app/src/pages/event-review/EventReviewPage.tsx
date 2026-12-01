@@ -25,6 +25,7 @@ import { useToast } from '../../toasts/ToastProvider';
 import { formatDateTime, formatEventDate } from '../../utils/event-format';
 import { describeModerationError } from '../../utils/moderation-errors';
 import { TicketFeesPanel } from './TicketFeesPanel';
+import { VenueGatePanel } from './VenueGatePanel';
 
 const customerAppUrl = import.meta.env.VITE_APP_URL ?? 'http://localhost:5173';
 
@@ -162,7 +163,7 @@ export function EventReviewPage({ eventId }: { eventId: string }) {
             <Link to={`/events/${event.id}/analytics`} className="button button--ghost">
               <ChartIcon /> Analytics
             </Link>
-            <button type="button" className="button button--danger" onClick={() => setIsConfirmingRemoval(true)} disabled={action !== null}>
+            <button type="button" className="button button--danger" onClick={() => setIsConfirmingRemoval(true)} disabled={action !== null || Boolean(event.gatesFrozenAt)}>
               <TrashIcon /> Remove
             </button>
           </div>
@@ -177,7 +178,8 @@ export function EventReviewPage({ eventId }: { eventId: string }) {
             : event.status === 'pending'
               ? 'This event has no organizer, so it cannot be approved from the office queue.'
               : event.status === 'published'
-                ? 'Live for guests. Organizer edits will send it back to this queue.'
+                ? event.gatesFrozenAt ? 'Live for guests. Sales and resale are closed for venue check-in.'
+                  : 'Live for guests. Organizer edits will send it back to this queue.'
                 : 'Not visible to guests.'}
         </span>
       </div>
@@ -267,6 +269,9 @@ export function EventReviewPage({ eventId }: { eventId: string }) {
           <TicketFeesPanel eventId={event.id} merchantId={event.merchantId} />
           <p className="muted mono">Organizer ID · {event.merchantId}</p>
         </>
+      )}
+      {event.status === 'published' && event.hasPaidTicketing && (
+        <VenueGatePanel key={event.id} eventId={event.id} frozen={Boolean(event.gatesFrozenAt)} onFinalize={() => void loadEvent()} />
       )}
 
       {isConfirmingRemoval && (

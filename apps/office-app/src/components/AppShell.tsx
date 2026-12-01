@@ -50,6 +50,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             aria-current={pathname === '/payment-providers' ? 'page' : undefined}>
             <GridIcon /> Payment providers
           </Link>
+          <Link to="/resale-fees" className={`shell__nav-item ${pathname === '/resale-fees' ? 'is-active' : ''}`}
+            aria-current={pathname === '/resale-fees' ? 'page' : undefined}>
+            <GridIcon /> Resale fees
+          </Link>
           <a className="shell__nav-item" href={customerAppUrl} target="_blank" rel="noreferrer">
             <ArrowUpRightIcon /> Guest site
           </a>

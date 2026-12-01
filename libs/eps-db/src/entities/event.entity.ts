@@ -84,6 +84,9 @@ export class EventEntity {
   @Column({ name: 'ticket_inventory_id', type: 'uuid', nullable: true, select: false, insert: false, update: false })
   ticketInventoryId?: string | null;
 
+  @Column({ name: 'gates_frozen_at', type: 'timestamptz', nullable: true, select: false })
+  gatesFrozenAt?: Date | null;
+
   @Column({
     type: 'enum',
     enum: EventStatusEnum,

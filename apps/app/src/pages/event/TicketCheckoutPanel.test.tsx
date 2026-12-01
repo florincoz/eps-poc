@@ -69,7 +69,7 @@ it('retries with the same hold ID, restores the countdown, and releases only aft
   expect(sessionStorage.getItem('eps:ticket-hold:event-1:customer-1')).toBeNull();
 });
 
-it('starts one payment and follows the backend to the backup provider receipt', async () => {
+it('starts one payment and shows its confirmation without naming the processor', async () => {
   vi.useFakeTimers();
   try {
     vi.mocked(useSession).mockReturnValue(sessionStub({ session: signedInSession }));
@@ -85,22 +85,26 @@ it('starts one payment and follows the backend to the backup provider receipt', 
     vi.mocked(getTicketTiers).mockResolvedValue({ accountLimit: 4, tiers: [] });
     const payment: TicketPaymentInterface = {
       id: 'bb2bb005-e228-4e8f-aad9-2bf8147f81bd', status: 'processing', message: null,
-      verifying: false, provider: 'Processor A', ticketIds: [],
+      ticketIds: [],
     };
     vi.mocked(startTicketPayment).mockResolvedValue(payment);
+    const legacyReceipt = { ...payment, status: 'paid' as const, provider: 'Processor B', ticketIds: ['ticket-1'] };
     vi.mocked(getTicketPayment).mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ ...payment, provider: 'Processor B' })
-      .mockResolvedValueOnce({ ...payment, status: 'paid', provider: 'Processor B', ticketIds: ['ticket-1'] });
+      .mockResolvedValueOnce(payment)
+      .mockResolvedValueOnce(legacyReceipt);
 
     await act(async () => { render(<TicketCheckoutPanel event={upcomingEventDetails()} onLikeChanged={vi.fn()} />); });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pay' })); });
-    expect(screen.getByText('Processing mock payment')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Processing payment' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Release tickets' })).toBeNull();
     await act(async () => vi.advanceTimersByTimeAsync(650));
-    expect(screen.getByText(/Waiting for Processor B/)).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Processing payment' })).toBeTruthy();
     await act(async () => vi.advanceTimersByTimeAsync(650));
-    expect(screen.getByText('Mock payment complete')).toBeTruthy();
-    expect(screen.getByText('1 ticket confirmed with Processor B.')).toBeTruthy();
+    const confirmation = screen.getByRole('dialog', { name: 'Payment completed' });
+    expect(within(confirmation).getByRole('link', { name: 'Open My tickets' })).toBeTruthy();
+    expect(screen.queryByText(/Processor [AB]/)).toBeNull();
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Done' }));
+    expect(screen.getByText('1 ticket confirmed.')).toBeTruthy();
     expect(startTicketPayment).toHaveBeenCalledExactlyOnceWith('event-1', holdId, 'test-token', expect.any(String));
   } finally {
     sessionStorage.clear();

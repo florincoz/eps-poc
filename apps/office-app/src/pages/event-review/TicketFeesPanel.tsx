@@ -275,7 +275,7 @@ export function TicketFeesPanel({ eventId, merchantId }: { eventId: string; merc
     <section className="panel fee-panel" aria-labelledby="ticket-fees-title">
       <div className="panel__header">
         <h2 id="ticket-fees-title" className="panel-title">
-          Ticket fees
+          Primary ticket fees
         </h2>
         <span className="muted">Changes apply to tickets paid from now on. Refunded tickets reverse their original fee.</span>
       </div>

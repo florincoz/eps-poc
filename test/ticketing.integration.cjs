@@ -1,5 +1,11 @@
 const assert = require('node:assert/strict');
-const { createHmac, randomBytes, randomUUID } = require('node:crypto');
+const { spawn } = require('node:child_process');
+const { createHmac, generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto');
+const { once } = require('node:events');
+const { mkdtempSync, rmSync, rmdirSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { createInterface } = require('node:readline');
 const { test } = require('node:test');
 const { setTimeout: delay } = require('node:timers/promises');
 const { NestFactory } = require('@nestjs/core');
@@ -346,7 +352,9 @@ test('office-configured payments fail over, probe recovery, and issue tickets on
   });
   const primary = () => listProviders().then(([provider]) => provider);
   await database.query(`
-    UPDATE payment_providers SET open_until = NULL, probe_id = NULL, probe_until = NULL, sample_since = clock_timestamp()
+    UPDATE payment_providers SET open_until = NULL, probe_id = NULL, probe_until = NULL, sample_since = clock_timestamp(),
+      failure_threshold_percent = 5, failure_window_seconds = 30, minimum_outcomes = 20,
+      cooldown_seconds = 30, verification_delay_ms = 900
   `);
   await setProvider('processor-a', 'healthy');
   await setProvider('processor-b', 'healthy');
@@ -395,8 +403,19 @@ test('office-configured payments fail over, probe recovery, and issue tickets on
     return finish(shopper);
   }
 
+  async function processorFor(payment) {
+    assert.equal(Object.hasOwn(payment, 'provider'), false);
+    assert.equal(Object.hasOwn(payment, 'verifying'), false);
+    const { rows: [attempt] } = await database.query(`
+      SELECT attempt.provider_code AS code FROM checkout_payments AS checkout
+      JOIN checkout_payment_attempts AS attempt ON attempt.id = checkout.attempt_id WHERE checkout.id = $1
+    `, [payment.id]);
+    return attempt?.code;
+  }
+
   const stable = await Promise.all(Array.from({ length: 18 }, pay));
-  assert.ok(stable.every((payment) => payment.status === 'paid' && payment.provider === 'Processor A'));
+  assert.ok(stable.every((payment) => payment.status === 'paid'));
+  assert.ok((await Promise.all(stable.map(processorFor))).every((processor) => processor === 'processor-a'));
   await setProvider('processor-a', 'unavailable');
   const shopper = await prepare();
   const requestId = randomUUID();
@@ -404,7 +423,7 @@ test('office-configured payments fail over, probe recovery, and issue tickets on
   assert.equal(new Set(starts.map(({ id }) => id)).size, 1);
   await customer(shopper.holdPath, 409, { method: 'DELETE', token: shopper.token });
   const fallback = await finish(shopper);
-  assert.equal(fallback.provider, 'Processor B');
+  assert.equal(await processorFor(fallback), 'processor-b');
   assert.equal(fallback.ticketIds.length, 1);
   assert.deepEqual((await begin(shopper, requestId)).ticketIds, fallback.ticketIds);
   const hold = await customer(shopper.holdPath, 200, { token: shopper.token });
@@ -412,21 +431,21 @@ test('office-configured payments fail over, probe recovery, and issue tickets on
   assert.equal(hold.expiresAt, shopper.hold.expiresAt + 120_000);
 
   await setProvider('processor-a', 'healthy');
-  assert.equal((await pay()).provider, 'Processor A');
+  assert.equal(await processorFor(await pay()), 'processor-a');
   assert.equal((await primary()).circuit, 'closed', 'Exactly one technical failure in 20 outcomes is 5%');
   await setProvider('processor-a', 'rate_limited');
-  assert.equal((await pay()).provider, 'Processor B');
+  assert.equal(await processorFor(await pay()), 'processor-b');
   assert.equal((await primary()).circuit, 'open');
   await setProvider('processor-a', 'healthy', 750);
-  assert.equal((await pay()).provider, 'Processor B');
+  assert.equal(await processorFor(await pay()), 'processor-b');
   await database.query(`UPDATE payment_providers SET open_until = clock_timestamp() - INTERVAL '1 second' WHERE code = 'processor-a'`);
   const probes = await Promise.all([pay(), pay()]);
-  assert.deepEqual(probes.map(({ provider }) => provider).sort(), ['Processor A', 'Processor B']);
+  assert.deepEqual((await Promise.all(probes.map(processorFor))).sort(), ['processor-a', 'processor-b']);
   assert.equal((await primary()).circuit, 'closed');
 
   await setProvider('processor-a', 'timeout_after_charge');
   const recovered = await pay();
-  assert.equal(recovered.provider, 'Processor A');
+  assert.equal(await processorFor(recovered), 'processor-a');
   assert.equal(recovered.status, 'paid');
   const { rows: [attempts] } = await database.query(`
     SELECT count(*)::integer AS count FROM checkout_payment_attempts WHERE checkout_id = $1 AND captured_at IS NOT NULL
@@ -519,6 +538,227 @@ test('office-configured payments fail over, probe recovery, and issue tickets on
   assert.equal(edited.verificationDelayMs, 250);
   assert.equal((await primary()).minimumOutcomes, 1);
   await database.query(`UPDATE payment_providers SET sample_since = clock_timestamp() WHERE code = 'processor-a'`);
-  assert.equal((await pay()).provider, 'Processor B');
+  assert.equal(await processorFor(await pay()), 'processor-b');
   assert.equal((await primary()).circuit, 'open');
+});
+
+test('resale transfers one admission and the offline gate accepts only its current owner once', { timeout: 45_000 }, async (context) => {
+  assert.equal(process.env.SQL_DATABASE_DATABASE, 'eps_ticketing_verify', 'Use a disposable migrated ticketing database');
+  for (const secret of ['API_SESSION_SECRET', 'DASHBOARD_SESSION_SECRET', 'OFFICE_SESSION_SECRET']) {
+    process.env[secret] = randomBytes(32).toString('base64');
+  }
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const formatKey = (key, type) => key.export({ format: 'der', type }).toString('base64url');
+  process.env.TICKET_SIGNING_PRIVATE_KEY = formatKey(privateKey, 'pkcs8');
+  process.env.TICKET_TOTP_SECRET = randomBytes(32).toString('base64url');
+  const issuerKey = formatKey(publicKey, 'spki');
+  const coordinator = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const coordinatorKey = formatKey(coordinator.publicKey, 'spki');
+  const { VenueGateStore } = await import('../scripts/venue-gate-store.mjs');
+  const { ticketCode } = await import('../libs/common/src/ticket-credentials/ticket-crypto.ts');
+  const gateDirectory = mkdtempSync(join(tmpdir(), 'eps-venue-verify-'));
+  const gateFile = join(gateDirectory, 'venue.sqlite');
+  const keys = { privateKey: formatKey(coordinator.privateKey, 'pkcs8'), operatorToken: randomBytes(32).toString('base64url') };
+  writeFileSync(join(gateDirectory, 'keys.json'), JSON.stringify(keys), { mode: 0o600 });
+  let gate = new VenueGateStore(gateFile, keys, issuerKey);
+  let scanner;
+  let stopped;
+  context.after(async () => {
+    if (scanner && scanner.exitCode === null) scanner.kill();
+    if (stopped) await stopped;
+    gate.close();
+    for (const file of ['keys.json', 'venue.sqlite', 'venue.sqlite-wal', 'venue.sqlite-shm']) {
+      rmSync(join(gateDirectory, file), { force: true });
+    }
+    rmdirSync(gateDirectory);
+  });
+
+  const database = new Pool({
+    host: process.env.SQL_DATABASE_HOST ?? '127.0.0.1', port: Number(process.env.SQL_DATABASE_PORT ?? 5432),
+    database: process.env.SQL_DATABASE_DATABASE, user: process.env.SQL_DATABASE_USERNAME ?? 'eps',
+    password: process.env.SQL_DATABASE_PASSWORD ?? 'eps_dev',
+  });
+  context.after(() => database.end());
+  await startInventory(context);
+  await database.query(`
+    UPDATE payment_providers SET mode = 'healthy', enabled = TRUE, latency_ms = 1200,
+      open_until = NULL, probe_id = NULL, probe_until = NULL, sample_since = clock_timestamp()
+  `);
+  const dashboard = await startApi('dashboard-api', context);
+  const customer = await startApi('api', context);
+  const office = await startApi('office-api', context);
+  await startApi('billing-api', context);
+  const { issueBearerSession } = require('../dist/apps/api/libs/common/src/authentication/bearer-session.utils.js');
+  function tokenFor(id, audience, issuer, secretVariable) {
+    return issueBearerSession({ id, sessionVersion: 1 }, { audience, issuer, secretVariable, expiresIn: 300 }).accessToken;
+  }
+  const { rows: [{ id: adminId }] } = await database.query(`
+    WITH admin AS (INSERT INTO users (email, display_name, password_hash) VALUES ($1, 'Check-in operator', 'unused') RETURNING id)
+    INSERT INTO user_roles (user_id, role_id)
+    SELECT admin.id, roles.id FROM admin CROSS JOIN roles WHERE roles.code = 'office-admin' RETURNING user_id AS id
+  `, [`${randomUUID()}@example.invalid`]);
+  const officeToken = tokenFor(adminId, 'office', 'eps-office-api', 'OFFICE_SESSION_SECRET');
+  const resaleFeePath = '/billing/resale-fee';
+  const setResaleFee = (status, rateBasisPoints) => office(resaleFeePath, status, {
+    method: 'PUT', token: officeToken, body: { rateBasisPoints },
+  });
+  await office(resaleFeePath, 401);
+  await setResaleFee(400, 10_001);
+  assert.equal((await setResaleFee(200, 500)).rateBasisPoints, 500);
+  const guest = async () => {
+    const { rows: [{ id }] } = await database.query(`
+      INSERT INTO customers (email, display_name, password_hash) VALUES ($1, 'Resale guest', 'unused') RETURNING id
+    `, [`${randomUUID()}@example.invalid`]);
+    return tokenFor(id, 'customer', 'eps-api', 'API_SESSION_SECRET');
+  };
+  const [seller, buyer, otherBuyer] = await Promise.all([guest(), guest(), guest()]);
+  const merchant = await dashboard('/auth/register', 201, {
+    method: 'POST', body: { email: `${randomUUID()}@example.invalid`, password: 'ticketing-test-password', displayName: 'Venue organizer' },
+  });
+  const { rows: [{ id: eventId }] } = await database.query(`
+    INSERT INTO events (merchant_id, name, starts_at, status)
+    VALUES ($1, 'Offline venue test', NOW() + INTERVAL '1 hour', 'published') RETURNING id
+  `, [merchant.profile.id]);
+  const eventPath = `/events/${eventId}`;
+  await office(`/billing/events/${eventId}/fee`, 200, {
+    method: 'PUT', token: officeToken, body: { currency: 'RON', perTicketMinor: 200 },
+  });
+  const { id: unusedId, ...tier } = makeTier('General admission', 4);
+  const { tiers: [{ id: tierId }] } = await dashboard(`${eventPath}/ticketing/tiers`, 200, {
+    method: 'PUT', token: merchant.accessToken, body: { tiers: [tier] },
+  });
+  await dashboard(`${eventPath}/ticketing/open`, 200, { method: 'POST', token: merchant.accessToken });
+  const holdPath = `${eventPath}/ticket-holds/${randomUUID()}`;
+  await customer(holdPath, 200, { method: 'PUT', token: seller, body: { items: [{ tierId, quantity: 1 }] } });
+  await customer(`${holdPath}/payment`, 202, { method: 'POST', token: seller, body: { requestId: randomUUID() } });
+  async function waitForPayment(path, token) {
+    let payment;
+    await eventually(async () => {
+      payment = await customer(path, 200, { token });
+      return payment && payment.status !== 'processing';
+    });
+    assert.equal(payment.status, 'paid');
+    return payment;
+  }
+  const original = await waitForPayment(`${holdPath}/payment`, seller);
+  const [sellerTicket] = await customer('/tickets', 200, { token: seller });
+  const ticketId = original.ticketIds[0];
+  assert.equal(sellerTicket.id, ticketId);
+  assert.equal(sellerTicket.resaleFeeBasisPoints, 500);
+  const code = (ticket, now = Date.now()) => [ticket.credential.payload, ticket.credential.signature, ticketCode(ticket.seed, now)].join('.');
+  const provision = (status, sinceRevision, finalize) => office(`/gates/${eventId}/package`, status, {
+    method: 'POST', token: officeToken, body: { coordinatorKey, sinceRevision, finalize },
+  });
+  const firstRoster = await provision(200, 0, false);
+  assert.equal(firstRoster.issuerKey, issuerKey);
+  assert.equal(gate.importPackage(firstRoster).frozen, false);
+  assert.equal(gate.scan(eventId, code(sellerTicket), 'north').status, 'roster-unavailable');
+  assert.equal((await office(eventPath, 200, { token: officeToken })).hasPaidTicketing, true);
+
+  const offer = (status, priceMinor, expectedFeeBasisPoints = 750) => customer(`/tickets/${ticketId}/resale`, status, {
+    method: 'POST', token: seller, body: { priceMinor, expectedFeeBasisPoints },
+  });
+  assert.equal((await setResaleFee(200, 750)).rateBasisPoints, 750);
+  assert.equal((await office(resaleFeePath, 200, { token: officeToken })).rateBasisPoints, 750);
+  await offer(409, 5_500, 500);
+  assert.equal((await customer('/tickets', 200, { token: seller }))[0].resaleFeeBasisPoints, 750);
+  await offer(400, 5_501);
+  const listing = await offer(201, 5_500);
+  assert.equal(listing.feeBasisPoints, 750);
+  assert.equal(listing.feeMinor, 412);
+  assert.equal(listing.priceMinor, 5_500);
+  assert.equal(listing.proceedsMinor, 5_088);
+  await setResaleFee(200, 1_000);
+  const revenuePath = `/analytics/revenue?eventId=${eventId}`;
+  const revenueReport = () => office(revenuePath, 200, { token: officeToken });
+  assert.equal((await revenueReport()).totals[0].resaleFeeRevenueMinor, '0', 'An open listing earns no fee');
+  const [publicListing] = await customer(`/resale?eventId=${eventId}`, 200);
+  assert.equal(publicListing.id, listing.id);
+  assert.equal(publicListing.isOwnListing, false);
+  assert.equal(Object.hasOwn(publicListing, 'sellerId'), false);
+  const [sellerListing] = await customer(`/resale?eventId=${eventId}`, 200, { token: seller });
+  assert.equal(sellerListing.isOwnListing, true);
+  const [buyerListing] = await customer(`/resale?listingId=${listing.id}`, 200, { token: buyer });
+  assert.equal(buyerListing.id, listing.id);
+  assert.equal(buyerListing.isOwnListing, false);
+  assert.deepEqual(await customer(`/resale?eventId=${eventId}&after=${listing.id}`, 200), []);
+  const paymentPath = `/resale/${listing.id}/payment`;
+  const checkout = (token, status, requestId = randomUUID()) => customer(paymentPath, status, {
+    method: 'POST', token, body: { requestId },
+  });
+  await checkout(seller, 409);
+  const requestId = randomUUID();
+  const started = await checkout(buyer, 202, requestId);
+  assert.equal((await checkout(buyer, 202, requestId)).id, started.id);
+  await checkout(otherBuyer, 409);
+  await provision(409, firstRoster.revision, true);
+  assert.deepEqual((await waitForPayment(paymentPath, buyer)).ticketIds, [ticketId]);
+  const { rows: [resaleCharge] } = await database.query(`
+    SELECT amount_minor::integer AS "amountMinor" FROM checkout_payments WHERE id = $1
+  `, [started.id]);
+  assert.equal(resaleCharge.amountMinor, 5_500);
+  const revenue = await revenueReport();
+  for (const row of [revenue.totals[0], revenue.byEvent[0], revenue.byOrganizer[0]]) {
+    assert.equal(row.grossTicketRevenueMinor, '5000');
+    assert.equal(row.netOfficeFeeRevenueMinor, '200');
+    assert.equal(row.resaleFeeRevenueMinor, '412');
+    assert.equal(row.totalPlatformFeeRevenueMinor, '612');
+    assert.equal(row.resoldTickets, 1);
+    assert.equal(row.paidTickets, 1);
+  }
+  const organizerRevenue = await dashboard(revenuePath, 200, { token: merchant.accessToken });
+  assert.equal(organizerRevenue.totals[0].netOfficeFeeRevenueMinor, '200');
+  assert.equal(Object.hasOwn(organizerRevenue.totals[0], 'resaleFeeRevenueMinor'), false);
+  assert.deepEqual(await customer('/tickets', 200, { token: seller }), []);
+  const [buyerTicket] = await customer('/tickets', 200, { token: buyer });
+  assert.equal(buyerTicket.version, sellerTicket.version + 1);
+  assert.notEqual(buyerTicket.seed, sellerTicket.seed);
+
+  const finalRoster = await provision(200, firstRoster.revision, true);
+  assert.equal(finalRoster.revision, firstRoster.revision + 1);
+  assert.equal(gate.importPackage(finalRoster).frozen, true);
+  assert.throws(() => gate.importPackage(firstRoster), /older or unfinalized/);
+  assert.ok((await office(eventPath, 200, { token: officeToken })).gatesFrozenAt);
+  const now = Date.now();
+  assert.equal(gate.scan(eventId, code(sellerTicket, now), 'north', now).status, 'invalid');
+  assert.equal(gate.scan(eventId, code(buyerTicket, now - 60_000), 'north', now).status, 'invalid');
+  assert.equal(gate.scan(eventId, code(buyerTicket, now).replace(/^[^.]+/, 'e30'), 'north', now).status, 'invalid');
+  scanner = spawn(process.execPath, ['scripts/venue-gate.mjs', 'serve'], {
+    env: { ...process.env, GATE_DATA_DIR: gateDirectory, TICKET_SIGNING_PUBLIC_KEY: issuerKey,
+      TICKET_SIGNING_PRIVATE_KEY: '', TICKET_TOTP_SECRET: '', GATE_HOST: '127.0.0.1', GATE_PORT: '0',
+      GATE_TLS_CERT: '', GATE_TLS_KEY: '', OFFICE_API_URL: '', OFFICE_ACCESS_TOKEN: '' },
+    stdio: ['ignore', 'pipe', 'ignore'],
+    windowsHide: true,
+  });
+  stopped = once(scanner, 'exit');
+  const output = createInterface({ input: scanner.stdout });
+  const [line] = await once(output, 'line', { signal: AbortSignal.timeout(5_000) });
+  const scannerUrl = line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
+  assert.ok(scannerUrl, line);
+  const headers = { Authorization: `Bearer ${keys.operatorToken}`, 'Content-Type': 'application/json' };
+  assert.equal((await fetch(scannerUrl + '/events')).status, 401);
+  assert.equal((await fetch(scannerUrl + '/')).status, 200);
+  assert.equal((await fetch(scannerUrl + '/events', { headers }).then((response) => response.json()))[0].eventId, eventId);
+  const scan = (lane) => fetch(scannerUrl + '/scan', {
+    method: 'POST', headers, body: JSON.stringify({ eventId, code: code(buyerTicket, Date.now() - 30_000), lane }),
+  }).then((response) => response.json());
+  const scans = await Promise.all([scan('north'), scan('south')]);
+  assert.deepEqual(scans.map(({ status }) => status).sort(), ['admitted', 'already-admitted']);
+  scanner.kill();
+  await stopped;
+  gate.close();
+  gate = new VenueGateStore(gateFile, keys, issuerKey);
+  assert.equal(gate.scan(eventId, code(buyerTicket), 'north').status, 'already-admitted');
+  const { batch } = gate.exportScans(eventId);
+  const sync = () => office(`/gates/${eventId}/scans`, 200, { method: 'POST', token: officeToken, body: batch });
+  assert.deepEqual(await sync(), { through: 1, imported: 1 });
+  assert.deepEqual(await sync(), { through: 1, imported: 0 });
+  assert.equal((await customer('/tickets', 200, { token: buyer }))[0].redeemed, true);
+  await office(eventPath, 409, { method: 'DELETE', token: officeToken });
+  await customer(`${eventPath}/ticket-holds/${randomUUID()}`, 404, { method: 'PUT', token: otherBuyer, body: { items: [{ tierId, quantity: 1 }] } });
+  const { rows: [ledger] } = await database.query(`
+    SELECT count(*)::integer AS sales FROM event_ticket_payments WHERE event_id = $1
+  `, [eventId]);
+  assert.equal(ledger.sales, 1);
+  await setResaleFee(200, 500);
 });

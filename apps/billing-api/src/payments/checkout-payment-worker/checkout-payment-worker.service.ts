@@ -1,6 +1,6 @@
 import { TicketInventoryService } from '@eps-nibiru/common';
 import {
-  CheckoutPaymentRepository, PaymentProviderRepository, PaymentWebhookRepository, TicketPaymentRepository,
+  CheckoutPaymentRepository, PaymentProviderRepository, PaymentWebhookRepository, TicketPaymentRepository, TicketResaleRepository,
   type CheckoutPaymentInterface,
 } from '@eps-nibiru/eps-db';
 import { ConflictException, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
@@ -17,6 +17,7 @@ export class CheckoutPaymentWorkerService implements OnModuleInit, OnModuleDestr
     private readonly providers: PaymentProviderRepository,
     private readonly ledger: TicketPaymentRepository,
     private readonly inventory: TicketInventoryService,
+    private readonly resale: TicketResaleRepository,
     private readonly webhooks: PaymentWebhookRepository,
   ) {}
 
@@ -55,19 +56,22 @@ export class CheckoutPaymentWorkerService implements OnModuleInit, OnModuleDestr
   }
 
   private async begin(job: CheckoutPaymentInterface, manager: EntityManager): Promise<void> {
-    const hold = await this.withHold(() => this.inventory.beginPayment(job.inventoryId, job.customerId, job.holdId, undefined, job.id));
-    if (hold?.status !== 'processing') return this.fail(job, manager, 'Your ticket hold ended before payment could start.');
+    if (!job.resaleListingId) {
+      const hold = await this.withHold(() => this.inventory.beginPayment(job.inventoryId, job.customerId, job.holdId, undefined, job.id));
+      if (hold?.status !== 'processing') return this.fail(job, manager, 'Your ticket hold ended before payment could start.');
+    }
     await this.checkouts.transition(job.id, 'routing', manager);
   }
 
   private async route(job: CheckoutPaymentInterface, manager: EntityManager): Promise<void> {
-    const hold = await this.withHold(() => this.inventory.get(job.inventoryId, job.customerId, job.holdId));
-    if (hold?.status !== 'processing') return this.fail(job, manager, 'Your ticket hold has ended.');
+    if (!job.resaleListingId) {
+      const hold = await this.withHold(() => this.inventory.get(job.inventoryId, job.customerId, job.holdId));
+      if (hold?.status !== 'processing') return this.fail(job, manager, 'Your ticket hold has ended.');
+    }
 
     const attempt = await this.providers.startAttempt(job.id, manager);
     if (!attempt) {
-      await this.withHold(() => this.inventory.restorePayment(job.inventoryId, job.customerId, job.holdId, job.id));
-      return this.fail(job, manager, 'Payment providers are temporarily unavailable. Try again while your tickets are held.');
+      return this.fail(job, manager, 'Payment is temporarily unavailable. Please try again.', true);
     }
     await this.checkouts.transition(job.id, 'authorizing', manager, { attemptId: attempt.id, delayMs: attempt.latencyMs });
   }
@@ -86,10 +90,7 @@ export class CheckoutPaymentWorkerService implements OnModuleInit, OnModuleDestr
     }
     await this.providers.reportAttempt(attempt, outcome === 'failed' ? null : outcome === 'unavailable', outcome === 'succeeded', manager);
 
-    if (outcome === 'failed') {
-      await this.withHold(() => this.inventory.restorePayment(job.inventoryId, job.customerId, job.holdId, job.id));
-      return this.fail(job, manager, 'The mock payment was declined.');
-    }
+    if (outcome === 'failed') return this.fail(job, manager, 'The payment was declined.', true);
     return this.checkouts.transition(job.id, outcome === 'succeeded' ? 'captured' : 'routing', manager, { attemptId: attempt.id });
   }
 
@@ -106,6 +107,17 @@ export class CheckoutPaymentWorkerService implements OnModuleInit, OnModuleDestr
   private async settle(job: CheckoutPaymentInterface, manager: EntityManager): Promise<void> {
     const attempt = await this.providers.findAttempt(job.attemptId!, manager);
     if (!attempt.capturedAt) throw new Error('The mock provider has no capture receipt');
+    if (job.resaleListingId) {
+      if (await this.resale.transfer(job, manager)) {
+        return this.checkouts.transition(job.id, 'paid', manager, { attemptId: attempt.id });
+      }
+      await this.resale.releasePayment(job, manager);
+      await this.providers.refundAttempt(attempt.id, manager);
+      return this.checkouts.transition(job.id, 'refunded', manager, {
+        attemptId: attempt.id, message: 'The resale could not be completed. Your payment was refunded.',
+      });
+    }
+    const issuable = await this.checkouts.lockIssuableTiers(job, manager);
     const ticketCount = job.items.reduce((total, item) => total + item.quantity, 0);
     const amountMinor = Number(job.amountMinor);
     const payment = await this.ledger.recordPayment({
@@ -113,7 +125,7 @@ export class CheckoutPaymentWorkerService implements OnModuleInit, OnModuleDestr
       currency: job.currency, ticketCount, amountMinor, paidAt: attempt.capturedAt,
     }, manager);
 
-    if (payment && await this.checkouts.lockIssuableTiers(job, manager)) {
+    if (payment && issuable) {
       const hold = await this.withHold(() => this.inventory.commit(job.inventoryId, job.customerId, job.holdId, attempt.id, job.id));
       if (hold?.status === 'committed') {
         await this.checkouts.issueTickets(job, manager);
@@ -130,11 +142,15 @@ export class CheckoutPaymentWorkerService implements OnModuleInit, OnModuleDestr
       }, manager);
     }
     await this.checkouts.transition(job.id, 'refunded', manager, {
-      attemptId: attempt.id, message: 'Your tickets could not be issued. The mock payment was refunded.',
+      attemptId: attempt.id, message: 'Your tickets could not be issued. Your payment was refunded.',
     });
   }
 
-  private fail(job: CheckoutPaymentInterface, manager: EntityManager, message: string): Promise<void> {
+  private async fail(job: CheckoutPaymentInterface, manager: EntityManager, message: string, restore = false): Promise<void> {
+    if (restore) {
+      if (job.resaleListingId) await this.resale.releasePayment(job, manager);
+      else await this.withHold(() => this.inventory.restorePayment(job.inventoryId, job.customerId, job.holdId, job.id));
+    }
     return this.checkouts.transition(job.id, 'failed', manager, { attemptId: job.attemptId, message });
   }
 

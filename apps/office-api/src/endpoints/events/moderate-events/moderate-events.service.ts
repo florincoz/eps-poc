@@ -17,8 +17,11 @@ export class ModerateEventsService {
     if (!event) {
       throw new NotFoundException('Event not found');
     }
-    const { merchant, ...details } = event;
-    return { ...await this.views.withDetails(details), organizerEmail: merchant?.email ?? null };
+    const { merchant, ticketInventoryId, gatesFrozenAt, ...details } = event;
+    return {
+      ...await this.views.withDetails(details), organizerEmail: merchant?.email ?? null,
+      hasPaidTicketing: Boolean(ticketInventoryId), gatesFrozenAt: gatesFrozenAt ?? null,
+    };
   }
 
   async approve(eventId: string): Promise<void> {

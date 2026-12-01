@@ -1041,7 +1041,12 @@
 }
 
 @media (max-width: 860px) {
-  .site-header__nav {
+  .site-header__inner {
+    gap: 12px;
+    padding-inline: 16px;
+  }
+
+  .site-header__nav .nav-link--desktop {
     display: none;
   }
 
@@ -1084,6 +1089,12 @@
 
   .site-footer__columns {
     gap: 40px;
+  }
+}
+
+@media (max-width: 400px) {
+  .site-header__brand .brand-mark__word {
+    display: none;
   }
 }
 

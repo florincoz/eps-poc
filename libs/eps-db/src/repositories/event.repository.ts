@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, In, IsNull, Not, Repository, type EntityManager, type FindOptionsWhere } from 'typeorm';
 import { CustomerEventEntity } from '../entities/customer-event.entity';
@@ -65,7 +65,7 @@ export class EventRepository {
     return this.events
       .createQueryBuilder('event')
       .leftJoin('event.merchant', 'merchant', 'event.render3dQuoteRequested = TRUE')
-      .addSelect(['event.merchantId', 'event.render3dQuoteRequested', 'event.render3dQuoteBrief', 'merchant.id', 'merchant.email'])
+      .addSelect(['event.merchantId', 'event.render3dQuoteRequested', 'event.render3dQuoteBrief', 'event.ticketInventoryId', 'event.gatesFrozenAt', 'merchant.id', 'merchant.email'])
       .where('event.id = :id', { id })
       .getOne();
   }
@@ -153,10 +153,11 @@ export class EventRepository {
   ): Promise<boolean> {
     return this.events.manager.transaction(async (manager) => {
       const events = manager.getRepository(EventEntity);
-      const event = await events.findOne({ where, lock: { mode: 'pessimistic_write' } });
+      const event = await events.findOne({ where, select: { id: true, capacity: true, gatesFrozenAt: true }, lock: { mode: 'pessimistic_write' } });
       if (!event) {
         return false;
       }
+      if (event.gatesFrozenAt) throw new ConflictException('This event has a finalized venue roster');
 
       if (details.capacity != null && details.capacity !== event.capacity) {
         const attendeeCount = await manager.getRepository(EventAttendeeEntity).countBy({
@@ -176,8 +177,8 @@ export class EventRepository {
   }
 
   async setStatus(id: string, status: EventStatusEnum): Promise<boolean> {
-    const { affected } = await this.events.update({ id, deletedAt: IsNull() }, { status });
-    return affected === 1;
+    const { affected } = await this.events.update({ id, deletedAt: IsNull(), gatesFrozenAt: IsNull() }, { status });
+    return affected === 1 || this.verifyNotFrozen({ id });
   }
 
   async approveMerchantEvent(id: string): Promise<boolean> {
@@ -189,13 +190,20 @@ export class EventRepository {
   }
 
   async remove(id: string): Promise<boolean> {
-    const { affected } = await this.events.softDelete({ id, deletedAt: IsNull() });
-    return affected === 1;
+    const { affected } = await this.events.softDelete({ id, deletedAt: IsNull(), gatesFrozenAt: IsNull() });
+    return affected === 1 || this.verifyNotFrozen({ id });
   }
 
   async removeForMerchant(merchantId: string, id: string): Promise<boolean> {
-    const { affected } = await this.events.softDelete({ id, merchantId, deletedAt: IsNull() });
-    return affected === 1;
+    const { affected } = await this.events.softDelete({ id, merchantId, deletedAt: IsNull(), gatesFrozenAt: IsNull() });
+    return affected === 1 || this.verifyNotFrozen({ id, merchantId });
+  }
+
+  private async verifyNotFrozen(where: FindOptionsWhere<EventEntity>): Promise<false> {
+    if (await this.events.existsBy({ ...where, gatesFrozenAt: Not(IsNull()) })) {
+      throw new ConflictException('This event has a finalized venue roster');
+    }
+    return false;
   }
 
   findPublishedForCustomer(customerId: string, eventId: string): Promise<EventEntity | null> {

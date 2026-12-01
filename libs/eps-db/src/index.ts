@@ -49,6 +49,11 @@ export { CheckoutPaymentRepository } from './repositories/checkout-payment.repos
 export { PaymentProviderRepository } from './repositories/payment-provider.repository';
 export { PaymentWebhookRepository } from './repositories/payment-webhook.repository';
 export { paymentWebhookOutcomes, type PaymentWebhookInterface } from './interfaces/payment-webhook.interface';
+export { TicketResaleRepository } from './repositories/ticket-resale.repository';
+export { ResaleFeeSettingsRepository } from './repositories/resale-fee-settings.repository';
+export { EventGatesDataModule } from './event-gates-data.module';
+export { EventGatesRepository } from './repositories/event-gates.repository';
+export type { VenueScanInterface } from './interfaces/venue-scan.interface';
 export { paymentProviderModes, type PaymentProviderInterface } from './interfaces/payment-provider.interface';
 export type { CheckoutPaymentInterface } from './interfaces/checkout-payment.interface';
 export type { CheckoutPaymentAttemptInterface } from './interfaces/checkout-payment-attempt.interface';

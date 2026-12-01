@@ -1,0 +1,24 @@
+.dialog.checkout-payment-dialog {
+  width: min(440px, 100%);
+  padding: 32px clamp(20px, 5vw, 32px);
+  text-align: center;
+}
+
+.checkout-payment-dialog [role='status'],
+.checkout-payment-dialog [role='alert'] {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+.checkout-payment-dialog .rsvp-card__title {
+  margin: 0 32px;
+}
+
+.checkout-payment-dialog__actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}

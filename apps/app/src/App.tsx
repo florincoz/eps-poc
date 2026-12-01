@@ -7,6 +7,8 @@ import { EmptyState } from './components/StateViews';
 import { AccountPage } from './pages/account/AccountPage';
 import { EventPage } from './pages/event/EventPage';
 import { LandingPage } from './pages/landing/LandingPage';
+import { ResaleMarketplacePage } from './pages/tickets/ResaleMarketplacePage';
+import { TicketWalletPage } from './pages/tickets/TicketWalletPage';
 import { Link, useLocationPath } from './router/router';
 import { SessionProvider } from './session/SessionProvider';
 import { ToastProvider } from './toasts/ToastProvider';
@@ -28,6 +30,8 @@ function CurrentPage() {
   if (pathname === '/account') {
     return <AccountPage />;
   }
+  if (pathname === '/tickets') return <TicketWalletPage />;
+  if (pathname === '/resale') return <ResaleMarketplacePage eventId={new URLSearchParams(path.split('?')[1]).get('eventId') ?? undefined} />;
   return (
     <div className="page-state">
       <EmptyState

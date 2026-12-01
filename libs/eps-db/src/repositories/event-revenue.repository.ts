@@ -35,7 +35,8 @@ export class EventRevenueRepository {
       ), entries AS (
         SELECT payment.event_id, payment.event_name, payment.merchant_id, payment.organizer_name,
           movement.currency, movement.paid_tickets, movement.refunded_tickets,
-          movement.gross_minor, movement.refunded_minor, movement.fee_accrued_minor, movement.fee_reversed_minor
+          movement.gross_minor, movement.refunded_minor, movement.fee_accrued_minor, movement.fee_reversed_minor,
+          0 AS resold_tickets, 0::numeric AS resale_fee_minor
         FROM scoped_payments AS payment
         CROSS JOIN LATERAL (
           SELECT payment.currency, payment.ticket_count AS paid_tickets, 0 AS refunded_tickets,
@@ -57,6 +58,20 @@ export class EventRevenueRepository {
             AND refund.refunded_at < ($2::date::timestamp AT TIME ZONE 'UTC')
             AND payment.per_ticket_minor > 0 AND refund.refunded_tickets > 0
         ) AS movement
+        UNION ALL
+        SELECT listing.event_id, event.name, merchant.id, merchant.display_name, listing.currency,
+          0, 0, 0, 0, 0, 0, 1, listing.fee_minor
+        FROM ticket_resale_listings AS listing
+        JOIN events AS event ON event.id = listing.event_id
+        LEFT JOIN merchants AS merchant ON merchant.id = event.merchant_id
+        JOIN checkout_payments AS checkout ON checkout.id = listing.payment_id
+          AND checkout.resale_listing_id = listing.id AND checkout.state = 'paid'
+        WHERE $3::uuid IS NULL AND listing.status = 'sold'
+          AND listing.sold_at >= ($1::date::timestamp AT TIME ZONE 'UTC')
+          AND listing.sold_at < ($2::date::timestamp AT TIME ZONE 'UTC')
+          AND ($4::uuid IS NULL OR listing.event_id = $4)
+          AND ($5::text IS NULL OR lower(btrim(event.city)) = $5)
+          AND ($6::text IS NULL OR lower(btrim(event.category)) = $6)
       )
       SELECT CASE WHEN grouping(event_id) = 0 THEN 'event'
         WHEN grouping(merchant_id) = 0 THEN 'organizer' ELSE 'total' END AS dimension,
@@ -70,7 +85,10 @@ export class EventRevenueRepository {
         (sum(gross_minor) - sum(refunded_minor))::text AS "netTicketRevenueMinor",
         sum(fee_accrued_minor)::text AS "officeFeesAccruedMinor",
         sum(fee_reversed_minor)::text AS "officeFeesReversedMinor",
-        (sum(fee_accrued_minor) - sum(fee_reversed_minor))::text AS "netOfficeFeeRevenueMinor"
+        (sum(fee_accrued_minor) - sum(fee_reversed_minor))::text AS "netOfficeFeeRevenueMinor",
+        sum(resold_tickets)::float8 AS "resoldTickets",
+        sum(resale_fee_minor)::text AS "resaleFeeRevenueMinor",
+        (sum(fee_accrued_minor) - sum(fee_reversed_minor) + sum(resale_fee_minor))::text AS "totalPlatformFeeRevenueMinor"
       FROM entries
       GROUP BY GROUPING SETS ((currency), (merchant_id, organizer_name, currency),
         (event_id, event_name, merchant_id, organizer_name, currency))

@@ -18,10 +18,11 @@ export class TicketTierRepository {
     return event ?? null;
   }
 
-  async findInventoryId(eventId: string, publishedOnly: boolean, manager = this.database.manager): Promise<string | null> {
+  async findInventoryId(eventId: string, publishedOnly: boolean, manager = this.database.manager, lock = false): Promise<string | null> {
     const [event]: { inventoryId: string | null }[] = await manager.query(`
       SELECT ticket_inventory_id AS "inventoryId" FROM events
-      WHERE id = $1 AND (NOT $2::boolean OR (status = 'published' AND deleted_at IS NULL))
+      WHERE id = $1 AND (NOT $2::boolean OR (status = 'published' AND deleted_at IS NULL AND gates_frozen_at IS NULL))
+      ${lock ? 'FOR SHARE' : ''}
     `, [eventId, publishedOnly]);
     return event?.inventoryId ?? null;
   }

@@ -9,4 +9,7 @@ export interface RevenueCurrencyTotalsInterface {
   officeFeesAccruedMinor: string;
   officeFeesReversedMinor: string;
   netOfficeFeeRevenueMinor: string;
+  resoldTickets: number;
+  resaleFeeRevenueMinor: string;
+  totalPlatformFeeRevenueMinor: string;
 }

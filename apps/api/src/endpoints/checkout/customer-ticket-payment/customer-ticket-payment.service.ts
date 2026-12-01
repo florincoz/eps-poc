@@ -12,7 +12,7 @@ export class CustomerTicketPaymentService {
 
   async start(eventId: string, customerId: string, holdId: string, requestId: string) {
     const checkout = await this.checkouts.start(eventId.toLowerCase(), customerId, holdId.toLowerCase(), requestId, async (manager) => {
-      const inventoryId = await this.tiers.findInventoryId(eventId, true, manager);
+      const inventoryId = await this.tiers.findInventoryId(eventId, true, manager, true);
       if (!inventoryId) throw new NotFoundException('Paid ticket sales are not available for this event');
       const hold = await this.inventory.get(inventoryId, customerId, holdId.toLowerCase());
       if (hold.status !== 'active') throw new ConflictException('This ticket hold is no longer available for payment');
@@ -33,13 +33,12 @@ export class CustomerTicketPaymentService {
     return checkout ? this.describe(checkout) : null;
   }
 
-  private async describe(checkout: CheckoutPaymentInterface) {
+  async describe(checkout: CheckoutPaymentInterface) {
     const { state, id, message } = checkout;
     const status = state === 'paid' || state === 'failed' || state === 'refunded' ? state : 'processing';
     return {
       id, status, message,
-      verifying: state === 'reconciling',
-      ...await this.checkouts.receipt(checkout),
+      ticketIds: await this.checkouts.ticketIds(checkout),
     };
   }
 }

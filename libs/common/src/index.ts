@@ -13,4 +13,7 @@ export { PageQueryDto } from './http/dtos/page-query.dto';
 export { trimText } from './http/trim-text.utils';
 export { TicketInventoryModule } from './ticket-inventory/ticket-inventory.module';
 export { TicketInventoryService } from './ticket-inventory/ticket-inventory.service';
+export { TicketCredentialsModule } from './ticket-credentials/ticket-credentials.module';
+export { TicketCredentialsService } from './ticket-credentials/ticket-credentials.service';
+export { coordinatorPublicKey, sealVenuePackage } from './ticket-credentials/ticket-crypto';
 export * from './mission-control';
