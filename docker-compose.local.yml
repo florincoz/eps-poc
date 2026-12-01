@@ -1,0 +1,31 @@
+services:
+  app:
+    build:
+      args:
+        VITE_DASHBOARD_URL: http://localhost:5174
+    ports:
+      - "127.0.0.1:5173:8080"
+  dashboard-app:
+    build:
+      args:
+        VITE_APP_URL: http://localhost:5173
+    ports:
+      - "127.0.0.1:5174:8080"
+  office-app:
+    build:
+      args:
+        VITE_APP_URL: http://localhost:5173
+    ports:
+      - "127.0.0.1:5175:8080"
+  api:
+    ports:
+      - "127.0.0.1:3000:3000"
+  dashboard-api:
+    ports:
+      - "127.0.0.1:3001:3001"
+  office-api:
+    ports:
+      - "127.0.0.1:3002:3002"
+  billing-api:
+    ports:
+      - "127.0.0.1:3003:3003"

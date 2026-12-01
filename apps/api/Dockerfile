@@ -16,7 +16,8 @@ WORKDIR /app
 COPY --from=build /workspace/package.json ./
 COPY --from=build /workspace/node_modules ./node_modules
 COPY --from=build /workspace/dist/apps/api ./dist
+COPY deploy/runtime-env.cjs ./
 
 USER node
 EXPOSE 3000
-CMD ["node", "dist/apps/api/src/main.js"]
+CMD ["node", "--require", "./runtime-env.cjs", "dist/apps/api/src/main.js"]

@@ -7,6 +7,8 @@ RUN npm ci --no-audit --no-fund
 COPY tsconfig.frontend.json ./
 COPY apps/office-app ./apps/office-app
 COPY libs ./libs
+ARG VITE_OFFICE_API_URL=/api
+ARG VITE_APP_URL=http://localhost:5173
 RUN npm run build:office-app
 
 FROM nginx/nginx-unprivileged:stable-alpine

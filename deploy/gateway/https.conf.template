@@ -1,0 +1,47 @@
+map $host $frontend {
+  ${NIBIRU_DOMAIN} app:8080;
+  dashboard.${NIBIRU_DOMAIN} dashboard-app:8080;
+  office.${NIBIRU_DOMAIN} office-app:8080;
+}
+
+map $host $backend {
+  ${NIBIRU_DOMAIN} api:3000;
+  dashboard.${NIBIRU_DOMAIN} dashboard-api:3001;
+  office.${NIBIRU_DOMAIN} office-api:3002;
+}
+
+server {
+  listen 443 ssl default_server;
+  ssl_reject_handshake on;
+  return 444;
+}
+
+server {
+  listen 443 ssl;
+  http2 on;
+  server_name ${NIBIRU_DOMAIN} dashboard.${NIBIRU_DOMAIN} office.${NIBIRU_DOMAIN};
+
+  ssl_certificate /etc/letsencrypt/live/${NIBIRU_DOMAIN}/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/${NIBIRU_DOMAIN}/privkey.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+
+  resolver 127.0.0.11 valid=10s ipv6=off;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_set_header X-Forwarded-For $remote_addr;
+
+  location /api/ {
+    rewrite ^/api(/.*)$ $1 break;
+    proxy_pass http://$backend;
+  }
+
+  location /payments/webhooks/ {
+    if ($host != ${NIBIRU_DOMAIN}) { return 404; }
+    set $billing billing-api:3003;
+    proxy_pass http://$billing;
+  }
+
+  location / {
+    proxy_pass http://$frontend;
+  }
+}

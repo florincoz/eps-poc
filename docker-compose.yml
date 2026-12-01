@@ -5,9 +5,17 @@ x-database-environment: &database-environment
   SQL_DATABASE_USERNAME: "${SQL_DATABASE_USERNAME:-eps}"
   SQL_DATABASE_PASSWORD: "${SQL_DATABASE_PASSWORD:-eps_dev}"
 
+x-public-host: &public-host
+  NIBIRU_DOMAIN: "${NIBIRU_DOMAIN:-nibiru.pixelatus.ro}"
+
+x-api-dependencies: &api-dependencies
+  bootstrap:
+    condition: service_completed_successfully
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
+    restart: unless-stopped
     environment:
       POSTGRES_DB: "${SQL_DATABASE_DATABASE:-eps}"
       POSTGRES_USER: "${SQL_DATABASE_USERNAME:-eps}"
@@ -24,6 +32,7 @@ services:
 
   redis:
     image: redis:8.6-alpine
+    restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
@@ -35,20 +44,36 @@ services:
       timeout: 5s
       retries: 15
 
-  api:
+  bootstrap:
     build:
       context: .
-      dockerfile: apps/api/Dockerfile
+      dockerfile: deploy/Dockerfile
     depends_on:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_started
-        required: false
+        condition: service_healthy
+    environment:
+      <<: *database-environment
+      REDIS_URL: redis://redis:6379
+      SHOWCASE_SEED: "${SHOWCASE_SEED:-1}"
+    volumes:
+      - showcase-secrets:/run/eps-seed
+      - customer-secrets:/run/eps-customer
+      - dashboard-secrets:/run/eps-dashboard
+      - office-secrets:/run/eps-office
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    depends_on: *api-dependencies
     environment:
       <<: *database-environment
       API_SESSION_SECRET: "${API_SESSION_SECRET:-}"
-      API_CORS_ORIGINS: "${API_CORS_ORIGINS:-}"
+      API_CORS_ORIGINS: "${API_CORS_ORIGINS:-https://${NIBIRU_DOMAIN:-nibiru.pixelatus.ro},http://localhost:5173,http://127.0.0.1:5173}"
+      HTTP_TRUST_PROXY: "1"
       REDIS_URL: redis://redis:6379
       TICKETING_ACCOUNT_LIMIT: "${TICKETING_ACCOUNT_LIMIT:-4}"
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
@@ -56,83 +81,121 @@ services:
       OPENAI_EMBEDDING_MODEL: "${OPENAI_EMBEDDING_MODEL:-}"
       VOYAGE_API_KEY: "${VOYAGE_API_KEY:-}"
       VOYAGE_RERANK_MODEL: "${VOYAGE_RERANK_MODEL:-}"
-    ports:
-      - "127.0.0.1:3000:3000"
+    volumes:
+      - customer-secrets:/run/eps-config:ro
 
   app:
     build:
       context: .
       dockerfile: apps/app/Dockerfile
-    ports:
-      - "127.0.0.1:5173:8080"
+      args:
+        VITE_DASHBOARD_URL: "https://dashboard.${NIBIRU_DOMAIN:-nibiru.pixelatus.ro}"
+    restart: unless-stopped
+    depends_on: [api, billing-api]
 
   dashboard-api:
     build:
       context: .
       dockerfile: apps/dashboard-api/Dockerfile
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_started
-        required: false
+    restart: unless-stopped
+    depends_on: *api-dependencies
     environment:
       <<: *database-environment
       DASHBOARD_SESSION_SECRET: "${DASHBOARD_SESSION_SECRET:-}"
-      DASHBOARD_CORS_ORIGINS: "${DASHBOARD_CORS_ORIGINS:-}"
+      DASHBOARD_CORS_ORIGINS: "${DASHBOARD_CORS_ORIGINS:-https://dashboard.${NIBIRU_DOMAIN:-nibiru.pixelatus.ro},http://localhost:5174,http://127.0.0.1:5174}"
+      HTTP_TRUST_PROXY: "1"
       REDIS_URL: redis://redis:6379
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       OPENAI_INFERENCE_MODEL: "${OPENAI_INFERENCE_MODEL:-}"
-    ports:
-      - "127.0.0.1:3001:3001"
+    volumes:
+      - dashboard-secrets:/run/eps-config:ro
 
   dashboard-app:
     build:
       context: .
       dockerfile: apps/dashboard-app/Dockerfile
-    ports:
-      - "127.0.0.1:5174:8080"
+      args:
+        VITE_APP_URL: "https://${NIBIRU_DOMAIN:-nibiru.pixelatus.ro}"
+    restart: unless-stopped
+    depends_on: [dashboard-api]
 
   office-api:
     build:
       context: .
       dockerfile: apps/office-api/Dockerfile
-    depends_on:
-      postgres:
-        condition: service_healthy
+    restart: unless-stopped
+    depends_on: *api-dependencies
     environment:
       <<: *database-environment
       OFFICE_SESSION_SECRET: "${OFFICE_SESSION_SECRET:-}"
-      OFFICE_CORS_ORIGINS: "${OFFICE_CORS_ORIGINS:-}"
+      OFFICE_CORS_ORIGINS: "${OFFICE_CORS_ORIGINS:-https://office.${NIBIRU_DOMAIN:-nibiru.pixelatus.ro},http://localhost:5175,http://127.0.0.1:5175}"
+      HTTP_TRUST_PROXY: "1"
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       OPENAI_INFERENCE_MODEL: "${OPENAI_INFERENCE_MODEL:-}"
-    ports:
-      - "127.0.0.1:3002:3002"
+    volumes:
+      - office-secrets:/run/eps-config:ro
 
   office-app:
     build:
       context: .
       dockerfile: apps/office-app/Dockerfile
-    ports:
-      - "127.0.0.1:5175:8080"
+      args:
+        VITE_APP_URL: "https://${NIBIRU_DOMAIN:-nibiru.pixelatus.ro}"
+    restart: unless-stopped
+    depends_on: [office-api]
 
   billing-api:
     build:
       context: .
       dockerfile: apps/billing-api/Dockerfile
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+    restart: unless-stopped
+    depends_on: *api-dependencies
     environment:
       <<: *database-environment
       REDIS_URL: redis://redis:6379
       BILLING_WEBHOOK_SECRET_PROCESSOR_A: "${BILLING_WEBHOOK_SECRET_PROCESSOR_A:-}"
       BILLING_WEBHOOK_SECRET_PROCESSOR_B: "${BILLING_WEBHOOK_SECRET_PROCESSOR_B:-}"
+
+  nginx:
+    build:
+      context: deploy/gateway
+      target: gateway
+    restart: unless-stopped
+    environment: *public-host
     ports:
-      - "127.0.0.1:3003:3003"
+      - "${NIBIRU_HTTP_PORT:-80}:80"
+      - "${NIBIRU_HTTPS_PORT:-443}:443"
+    volumes:
+      - letsencrypt:/etc/letsencrypt:ro
+      - acme-webroot:/var/www/acme:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/_gateway-health"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+
+  certbot:
+    build:
+      context: deploy/gateway
+      target: certbot
+    restart: unless-stopped
+    depends_on:
+      nginx:
+        condition: service_healthy
+    environment:
+      <<: *public-host
+      NIBIRU_CERTBOT_EMAIL: "${NIBIRU_CERTBOT_EMAIL:-}"
+      NIBIRU_ACME_SERVER: "${NIBIRU_ACME_SERVER:-}"
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - acme-webroot:/var/www/acme
 
 volumes:
   postgres-data:
   redis-data:
+  showcase-secrets:
+  customer-secrets:
+  dashboard-secrets:
+  office-secrets:
+  letsencrypt:
+  acme-webroot:

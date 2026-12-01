@@ -2,6 +2,8 @@
 
 Proof-of-concept monorepo with NestJS APIs and React frontends built with Vite.
 
+For the hosted showcase, see [Docker deployment](#docker).
+
 ## Applications
 
 | Directory | Role | Default port | Development command |
@@ -30,7 +32,7 @@ Each API accepts a `PORT` environment variable to override its default port.
 | `apps/dashboard-app` | Organizer dashboard to create and edit events, manage ordered photos, view guest lists, and read analytics for all events or one event: ticket revenue, activity, funnel, search demand, forecasts, and recommended actions. | `VITE_DASHBOARD_API_URL`, default `http://localhost:3001` |
 | `apps/office-app` | Office review queue to approve pending organizer events and remove events, plus platform analytics with revenue and activity by organizer, search health, and supply gaps. It uses a cool colour theme so it is not mistaken for the organizer dashboard. | `VITE_OFFICE_API_URL`, default `http://localhost:3002` |
 
-The platform name, the festivals it credits, and the featured event live in each app's `src/brand.ts`. The landing page spotlights the first upcoming published event whose name contains the featured name. Set `VITE_APP_URL` and `VITE_DASHBOARD_URL` to change the cross-links between the apps. The Docker images serve each frontend with a fallback to `index.html`, so direct links such as `/events/:eventId` work.
+The platform name, the festivals it credits, and the featured event live in each app's `src/brand.ts`. The landing page spotlights the first upcoming published event whose name contains the featured name. Set `VITE_APP_URL` and `VITE_DASHBOARD_URL` to change the cross-links in local builds. Compose sets the links from `NIBIRU_DOMAIN` and serves each frontend and its API on the same origin. The Docker images fall back to `index.html` for direct links such as `/events/:eventId`.
 
 To fill an empty database with demo events, start the three APIs, create an office administrator, and run `node --env-file=.env scripts/seed-demo-events.mjs`. The script creates an organizer, 19 events with photos, approves them through the office API, and adds guests with reserved spots and likes. The Nibiru and Beach, Please! listings use placeholder dates, venues and copy. It prints the demo guest account it creates; the passwords are in the script. Smart search ranks by meaning when `OPENAI_API_KEY` and `VOYAGE_API_KEY` are set; otherwise it falls back to keyword matching.
 
@@ -261,7 +263,39 @@ Import `OpenAiModule` from `@eps-nibiru/openai` into the Nest module that needs 
 
 ## Docker
 
-After applying the database migrations, run `docker compose up --build` from the repository root to build and start all seven apps. Compose publishes the ports in the table on `127.0.0.1`. Use `docker compose down` to stop the stack. The PostgreSQL and Redis volumes persist between runs.
+On the deployment server, point the DNS records for all three hostnames below at the server and allow inbound TCP ports 80 and 443. Publish AAAA records only if the server is reachable over IPv6. Nginx needs both ports available. From the repository root, run:
+
+```sh
+docker compose up -d
+```
+
+Compose starts PostgreSQL and Redis, applies migrations, and seeds an empty database before starting the APIs. Certbot obtains one Let's Encrypt certificate for the three names over HTTP, checks for renewal every 12 hours, and Nginx reloads when the certificate changes. Follow startup with `docker compose logs -f bootstrap nginx certbot`. You can optionally set `NIBIRU_CERTBOT_EMAIL` in `.env` for the ACME account. [Certbot webroot documentation](https://eff-certbot.readthedocs.io/en/stable/using.html#webroot)
+
+| Site | Demo account |
+| --- | --- |
+| [Guest](https://nibiru.pixelatus.ro) | `guest@nibiru.test` |
+| [Organizer Dashboard](https://dashboard.nibiru.pixelatus.ro) | `organizer@nibiru.test` |
+| [Office](https://office.nibiru.pixelatus.ro) | `office@nibiru.test` |
+
+The three passwords are unique to the deployment. Retrieve them from the host once the bootstrap service exits successfully:
+
+```sh
+docker compose run --rm --no-deps bootstrap credentials
+```
+
+1. In **Guest**, open **Jazz in the Attic** to see a free RSVP, or open **Nibiru Festival — Showcase** to visit the 3D tour and buy a mock ticket.
+2. In **Dashboard**, open **Events** to see the organizer's published and pending events. Open **Analytics** for activity, search demand, and revenue.
+3. In **Office**, review **Rooftop Sunset Sessions** and its 3D quote request. Under **Payment providers**, set **Processor A** to **Unavailable** and leave **Processor B** **Healthy**, then buy a ticket as the guest to see failover. Check **Analytics → Payment providers** for the backup attempt and set Processor A back to **Healthy** afterward. The processors are simulated and require no payment credentials.
+
+The seed runs once on an empty database and keeps existing data on repeat starts. Set `SHOWCASE_SEED=0` before the first start for a clean installation. The showcase includes past and upcoming events, sample traffic, searches, reservations, sales, refunds, and recent provider outcomes. The provider outcomes roll out of the 24-hour report as they age, and new mock purchases supply fresh activity.
+
+Public traffic enters on ports 80 and 443. The application services stay on the Compose network. PostgreSQL and Redis also bind to the server's loopback interface for local development. Use `docker compose down` to stop the stack. Keep the Compose volumes to retain the database, ticket inventory, generated credentials, signing keys, and certificates. After editing deployment code or changing the hostnames, apply the changes with `docker compose up -d --build`.
+
+For local development with Docker and the ports in the applications table, run the app services directly:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build app dashboard-app office-app
+```
 
 Start Redis on its own with `docker compose up -d --wait redis` and check it with `docker compose exec -T redis redis-cli ping`. Redis is available at `redis:6379` inside Compose and `127.0.0.1:6379` from the host by default. Set `REDIS_PORT` in `.env` to change the host port.
 

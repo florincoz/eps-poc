@@ -1,0 +1,28 @@
+server {
+  listen 80 default_server;
+  server_name _;
+
+  location = /_gateway-health {
+    access_log off;
+    return 204;
+  }
+
+  location / {
+    return 444;
+  }
+}
+
+server {
+  listen 80;
+  server_name ${NIBIRU_DOMAIN} dashboard.${NIBIRU_DOMAIN} office.${NIBIRU_DOMAIN};
+
+  location ^~ /.well-known/acme-challenge/ {
+    root /var/www/acme;
+    default_type text/plain;
+    try_files $uri =404;
+  }
+
+  location / {
+    return 308 https://$host$request_uri;
+  }
+}

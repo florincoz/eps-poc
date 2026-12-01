@@ -16,7 +16,8 @@ WORKDIR /app
 COPY --from=build /workspace/package.json ./
 COPY --from=build /workspace/node_modules ./node_modules
 COPY --from=build /workspace/dist/apps/office-api ./dist
+COPY deploy/runtime-env.cjs ./
 
 USER node
 EXPOSE 3002
-CMD ["node", "dist/apps/office-api/src/main.js"]
+CMD ["node", "--require", "./runtime-env.cjs", "dist/apps/office-api/src/main.js"]

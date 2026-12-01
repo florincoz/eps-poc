@@ -8,6 +8,8 @@ COPY tsconfig.frontend.json ./
 COPY apps/app ./apps/app
 COPY apps/3d/nibiru ./apps/3d/nibiru
 COPY libs ./libs
+ARG VITE_API_URL=/api
+ARG VITE_DASHBOARD_URL=http://localhost:5174
 RUN npm run build:app
 
 FROM nginx/nginx-unprivileged:stable-alpine
