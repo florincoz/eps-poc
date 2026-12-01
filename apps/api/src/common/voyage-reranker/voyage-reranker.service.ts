@@ -7,7 +7,7 @@ export class VoyageRerankerService {
     return Boolean(process.env.VOYAGE_API_KEY?.trim());
   }
 
-  async rerank(query: string, documents: string[]): Promise<number[]> {
+  async rerank(query: string, documents: string[]): Promise<VoyageRerankEntryInterface[]> {
     if (documents.length === 0) {
       return [];
     }
@@ -53,8 +53,6 @@ export class VoyageRerankerService {
       throw new Error('Voyage reranker returned invalid rankings');
     }
 
-    return data
-      .sort((left, right) => right.relevance_score - left.relevance_score)
-      .map((entry) => entry.index);
+    return data.sort((left, right) => right.relevance_score - left.relevance_score);
   }
 }

@@ -13,6 +13,14 @@ import { resolveSearchLocation } from './search-location.utils';
 const candidatesPerBranch = 60;
 const maximumRankedEvents = 100;
 const rankOffset = 60;
+const defaultMinimumRelevanceScore = 0.5;
+const minimumFractionOfBestScore = 0.8;
+
+function minimumRelevanceScore(): number {
+  const configured = process.env.VOYAGE_RERANK_MIN_SCORE?.trim();
+  const score = configured ? Number(configured) : defaultMinimumRelevanceScore;
+  return score >= 0 && score <= 1 ? score : defaultMinimumRelevanceScore;
+}
 
 @Injectable()
 export class SearchEventsService {
@@ -29,17 +37,18 @@ export class SearchEventsService {
     if (offset >= maximumRankedEvents) {
       return [];
     }
-    const { cities, cityOnly } = resolveSearchLocation(query, await this.documents.listPublishedCities());
+    const { cities, keywordQuery } = resolveSearchLocation(query, await this.documents.listPublishedCities());
     const [keywords, semantic] = await Promise.all([
-      this.documents.searchKeywords(cityOnly ? '' : query, candidatesPerBranch, cities),
-      this.findSemanticCandidates(query, cities),
+      this.documents.searchKeywords(keywordQuery, keywordQuery ? candidatesPerBranch : maximumRankedEvents, cities),
+      keywordQuery ? this.findSemanticCandidates(keywordQuery, cities) : [],
     ]);
     const candidates = this.mergeCandidates(keywords, semantic);
     if (candidates.length === 0) {
       return [];
     }
 
-    const ordered = await this.rerank(query, candidates);
+    const ordered = keywordQuery ? await this.rerank(query, candidates) : candidates;
+    if (ordered.length === 0) return [];
     const events = await this.events.findPublishedByIds(
       ordered.map((candidate) => candidate.eventId),
       cities,
@@ -81,7 +90,14 @@ export class SearchEventsService {
       ranked.forEach((candidate, index) => {
         const score = 1 / (rankOffset + index + 1);
         const previous = scores.get(candidate.eventId);
-        scores.set(candidate.eventId, { candidate, score: (previous?.score ?? 0) + score });
+        scores.set(candidate.eventId, {
+          candidate: {
+            ...candidate,
+            matchesWithoutReranking: candidate.matchesWithoutReranking ||
+              (previous?.candidate.matchesWithoutReranking ?? false),
+          },
+          score: (previous?.score ?? 0) + score,
+        });
       });
     }
     return [...scores.values()]
@@ -94,18 +110,22 @@ export class SearchEventsService {
     query: string,
     candidates: EventSearchCandidateInterface[],
   ): Promise<EventSearchCandidateInterface[]> {
-    if (!this.reranker.isConfigured()) {
-      return candidates;
+    if (this.reranker.isConfigured()) {
+      try {
+        const rankings = await this.reranker.rerank(
+          `Score each event against the requested activity and place. Treat incidental mentions as weak matches.\nSearch: ${query}`,
+          candidates.map((candidate) => toProviderDocument(candidate.document)),
+        );
+        const cutoff = Math.max(
+          minimumRelevanceScore(),
+          (rankings[0]?.relevance_score ?? 0) * minimumFractionOfBestScore,
+        );
+        return rankings.filter(({ relevance_score }) => relevance_score >= cutoff)
+          .map(({ index }) => candidates[index]);
+      } catch {
+        this.logger.warn('Event reranking is unavailable; using keyword and embedding evidence');
+      }
     }
-    try {
-      const order = await this.reranker.rerank(
-        query,
-        candidates.map((candidate) => toProviderDocument(candidate.document)),
-      );
-      return order.map((index) => candidates[index]);
-    } catch {
-      this.logger.warn('Event reranking is unavailable; using retrieval order');
-      return candidates;
-    }
+    return candidates.filter(({ matchesWithoutReranking }) => matchesWithoutReranking);
   }
 }
