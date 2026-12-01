@@ -255,6 +255,8 @@ After applying the database migrations, sign in to Office as an administrator an
 
 The Office API hosts a shared in-memory simulation per API instance. Restarting the process resets the run. The waiting room shuffles eligible arrivals from the first 10 simulated seconds before admitting anyone. Later arrivals are shuffled in one-second batches and join behind the existing queue. The waiting room admits up to 125 visitors per simulated second into a maximum of 2,500 simultaneous checkouts. The dashboard shows simulated traffic, resource health, reservations, cumulative payment declines by processor, and recovery events. The scenario models its own inventory and providers independently of live customer orders and office provider settings.
 
+Use the **Launch timeline** time slider to inspect the waiting room, available, held, and sold tickets, and confirmed successes and failures for each processor at the same simulated time. The ticket counts reflect units of inventory, and each successful payment can cover multiple tickets. In-flight payments appear as reconciling until an outcome is confirmed.
+
 ## OpenAI
 
 Copy `.env.example` to `.env` and set `OPENAI_API_KEY` to make OpenAI requests. The local development commands and Docker Compose load these settings for the customer, merchant, and office APIs. Set `OPENAI_INFERENCE_MODEL` or `OPENAI_EMBEDDING_MODEL` to override the defaults in the example file.

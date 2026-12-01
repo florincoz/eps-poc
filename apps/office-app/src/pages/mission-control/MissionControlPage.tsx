@@ -2,10 +2,10 @@ import { useState } from 'react';
 import type {
   MissionControlCommand, MissionControlIncident, MissionControlLogInterface, MissionControlSnapshotInterface,
 } from '../../../../../libs/common/src/mission-control';
-import { RefreshIcon, ShieldIcon, WarningIcon, ChartIcon } from '../../components/Icons';
+import { ChevronDownIcon, RefreshIcon, ShieldIcon, WarningIcon, ChartIcon } from '../../components/Icons';
 import { ErrorState } from '../../components/StateViews';
 import { MissionControlInfrastructure } from './MissionControlInfrastructure';
-import { MissionControlPaymentFailures } from './MissionControlPaymentFailures';
+import { MissionControlLaunchTimeline } from './MissionControlLaunchTimeline';
 import { MissionControlTraffic } from './MissionControlTraffic';
 import { count, simulationTime } from './mission-control-format';
 import { useMissionControl } from './useMissionControl';
@@ -34,9 +34,9 @@ function KeyMetrics({ snapshot }: { snapshot: MissionControlSnapshotInterface })
       title: 'Active checkouts', value: metrics.checkouts, unit: checkoutCapacity === undefined ? undefined : `/ ${count(checkoutCapacity)}`,
       detail: `${count(metrics.uncertainPayments)} payments reconciling`,
     },
-    { title: 'Tickets reserved', value: metrics.reserved, detail: `${count(metrics.expiredReservations)} expired reservations` },
+    { title: 'Tickets available', value: metrics.available ?? inventoryCapacity - metrics.reserved - metrics.sold, detail: `${count(metrics.reserved)} tickets on hold` },
     { title: 'Tickets sold', value: metrics.sold, detail: `of ${count(inventoryCapacity)} tickets`, tone: 'good' },
-    { title: 'Successful payments', value: metrics.paymentSuccesses, detail: `${count(metrics.backupPayments)} routed to backup`, tone: 'good' },
+    { title: 'Successful payments', value: metrics.paymentSuccesses, detail: `${count(metrics.sold)} tickets issued`, tone: 'good' },
     { title: 'Failed payments', value: metrics.paymentFailures, detail: 'Confirmed failures' },
     { title: 'Requests per second', value: metrics.edgeRps, detail: `${count(metrics.apiRps)} API requests/s` },
     { title: 'API latency p95', value: metrics.latencyP95Ms, unit: 'ms', detail: 'Modeled at current load' },
@@ -141,39 +141,41 @@ export function MissionControlPage() {
           {connectionError && <p className="mc-alert" role="alert">Live updates interrupted. {connectionError}</p>}
           {actionError && <p className="mc-alert" role="alert">{actionError}</p>}
           <KeyMetrics snapshot={snapshot} />
-          <div className="mc-columns">
-            <MissionControlTraffic history={snapshot.history} openingLotterySeconds={snapshot.openingLotterySeconds} />
-            <section className="mc-panel mc-incidents" aria-label="Incident controls">
-              <header className="mc-panel__heading">
-                <div>
-                  <h2>Inject an incident</h2>
-                  <p>{snapshot.status === 'paused' && !canQueue ? 'Resume the simulation to inject an incident.' : incidentHelp[snapshot.status]}</p>
-                </div>
-              </header>
-              <div className="mc-incidents__controls">
-                {incidentControls.map(({ command, label, description, Icon }) => {
-                  const endsAt = snapshot.incidents[command];
-                  const queued = snapshot.queuedIncidents?.includes(command);
-                  const secondsLeft = endsAt === undefined ? undefined : endsAt - snapshot.elapsedSeconds - 1;
-                  const actionLabel = queued ? 'Queued' : pending === command ? 'Sending…' : 'Inject';
-                  return (
-                    <button type="button" key={command} className="mc-incident" data-active={queued || endsAt !== undefined}
-                      disabled={!canInject || !!pending || queued || endsAt !== undefined} onClick={() => void send(command)}>
-                      <span className="mc-incident__icon"><Icon /></span>
-                      <span className="mc-incident__copy"><strong>{label}</strong><span>{description}</span></span>
-                      <span className="mc-incident__action">
-                        {secondsLeft === undefined ? actionLabel
-                          : secondsLeft > 0 ? `${secondsLeft}s left` : 'Recovering…'}
-                      </span>
-                    </button>
-                  );
-                })}
+          <section className="mc-panel mc-incidents" aria-label="Incident controls">
+            <header className="mc-panel__heading">
+              <div>
+                <h2>Inject an incident</h2>
+                <p>{snapshot.status === 'paused' && !canQueue ? 'Resume the simulation to inject an incident.' : incidentHelp[snapshot.status]}</p>
               </div>
-            </section>
-          </div>
-          {snapshot.metrics.primaryPaymentFailures !== undefined &&
-            <MissionControlPaymentFailures history={snapshot.history} metrics={snapshot.metrics} />}
-          <MissionControlInfrastructure snapshot={snapshot} />
+            </header>
+            <div className="mc-incidents__controls">
+              {incidentControls.map(({ command, label, description, Icon }) => {
+                const endsAt = snapshot.incidents[command];
+                const queued = snapshot.queuedIncidents?.includes(command);
+                const secondsLeft = endsAt === undefined ? undefined : endsAt - snapshot.elapsedSeconds - 1;
+                const actionLabel = queued ? 'Queued' : pending === command ? 'Sending…' : 'Inject';
+                return (
+                  <button type="button" key={command} className="mc-incident" data-active={queued || endsAt !== undefined}
+                    disabled={!canInject || !!pending || queued || endsAt !== undefined} onClick={() => void send(command)}>
+                    <span className="mc-incident__icon"><Icon /></span>
+                    <span className="mc-incident__copy"><strong>{label}</strong><span>{description}</span></span>
+                    <span className="mc-incident__action">
+                      {secondsLeft === undefined ? actionLabel
+                        : secondsLeft > 0 ? `${secondsLeft}s left` : 'Recovering…'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+          <MissionControlLaunchTimeline key={snapshot.status === 'ready' ? 'ready' : 'active'} snapshot={snapshot} />
+          <details className="mc-panel mc-engineering">
+            <summary><span>Infrastructure and request rates</span><ChevronDownIcon /></summary>
+            <div className="mc-engineering__content">
+              <MissionControlInfrastructure snapshot={snapshot} />
+              <MissionControlTraffic history={snapshot.history} />
+            </div>
+          </details>
           <div className="mc-columns">
             <EventLog events={snapshot.events} />
             <section className="mc-panel mc-protections" aria-label="Protection activity">
@@ -186,6 +188,7 @@ export function MissionControlPage() {
                 <div><dt>Requests rate limited</dt><dd>{count(snapshot.metrics.rateLimited)}</dd></div>
                 <div><dt>Reservations expired</dt><dd>{count(snapshot.metrics.expiredReservations)}</dd></div>
                 <div><dt>Payments reconciled</dt><dd>{count(snapshot.metrics.reconciledPayments)}</dd></div>
+                <div><dt>Authorizations routed to backup</dt><dd>{count(snapshot.metrics.backupPayments)}</dd></div>
                 <div><dt>Accepted payment outcomes</dt><dd>{count(snapshot.metrics.webhooksAccepted)}</dd></div>
                 <div><dt>Duplicate webhook deliveries</dt><dd>{count(snapshot.metrics.duplicateWebhooks)}</dd></div>
               </dl>

@@ -34,9 +34,9 @@ export class MissionControlEngine {
   private activeIncidents: MissionControlSnapshotInterface['incidents'] = {};
   private readonly queuedIncidents = new Set<MissionControlIncident>();
   private flow = { ...emptyFlow };
-  private metrics: Omit<MissionControlMetricsInterface, 'paymentFailures'> = {
-    arrivals: 0, queue: 0, checkouts: 0, reserved: 0, sold: 0, paymentSuccesses: 0,
-    primaryPaymentFailures: 0, backupPaymentFailures: 0,
+  private metrics: Omit<MissionControlMetricsInterface, 'available' | 'paymentSuccesses' | 'paymentFailures'> = {
+    arrivals: 0, queue: 0, checkouts: 0, reserved: 0, sold: 0,
+    primaryPaymentSuccesses: 0, primaryPaymentFailures: 0, backupPaymentSuccesses: 0, backupPaymentFailures: 0,
     edgeRps: 0, apiRps: 0, latencyP95Ms: 0, oversold: 0, expiredReservations: 0, botsBlocked: 0, botsAdmitted: 0,
     rateLimited: 0, uncertainPayments: 0, reconciledPayments: 0, backupPayments: 0, webhooksAccepted: 0, duplicateWebhooks: 0,
   };
@@ -80,13 +80,26 @@ export class MissionControlEngine {
   }
 
   snapshot(): MissionControlSnapshotInterface {
-    const { primaryPaymentFailures, backupPaymentFailures } = this.metrics;
     return {
       status: this.status, elapsedSeconds: this.second, arrivalWindowSeconds, arrivalTarget, baselineArrivals: this.baselineArrivals,
       inventoryCapacity, admissionRate, checkoutCapacity, openingLotterySeconds, speed, incidents: { ...this.activeIncidents },
       queuedIncidents: [...this.queuedIncidents],
-      metrics: { ...this.metrics, paymentFailures: primaryPaymentFailures + backupPaymentFailures },
+      metrics: this.currentMetrics(),
       flow: { ...this.flow }, history: [...this.history], events: [...this.events],
+    };
+  }
+
+  private get availableTickets(): number {
+    return inventoryCapacity - this.metrics.sold - this.metrics.reserved;
+  }
+
+  private currentMetrics(): MissionControlMetricsInterface {
+    const { primaryPaymentSuccesses, backupPaymentSuccesses, primaryPaymentFailures, backupPaymentFailures } = this.metrics;
+    return {
+      ...this.metrics,
+      available: this.availableTickets,
+      paymentSuccesses: primaryPaymentSuccesses + backupPaymentSuccesses,
+      paymentFailures: primaryPaymentFailures + backupPaymentFailures,
     };
   }
 
@@ -177,7 +190,7 @@ export class MissionControlEngine {
     this.flow.admitted = admitted.length;
     this.metrics.botsAdmitted += admitted.filter(({ isBot }) => isBot).length;
     for (const { id } of admitted) {
-      const available = inventoryCapacity - this.metrics.sold - this.metrics.reserved;
+      const available = this.availableTickets;
       if (available === 0) break;
       const quantity = Math.min(available, this.random() < 0.30 ? 2 : 1);
       const expiresAt = this.second + 40;
@@ -249,7 +262,8 @@ export class MissionControlEngine {
     this.release(checkout);
     if (checkout.outcome === 'succeeded') {
       this.metrics.sold += checkout.quantity;
-      this.metrics.paymentSuccesses += 1;
+      if (checkout.provider === 'backup') this.metrics.backupPaymentSuccesses += 1;
+      else this.metrics.primaryPaymentSuccesses += 1;
       this.flow.orders += 1;
     } else if (checkout.provider === 'backup') {
       this.metrics.backupPaymentFailures += 1;
@@ -274,8 +288,15 @@ export class MissionControlEngine {
   }
 
   private sample(): void {
-    const { edgeRps, apiRps, queue, primaryPaymentFailures, backupPaymentFailures } = this.metrics;
-    this.history.push({ second: this.second, edgeRps, apiRps, queue, primaryPaymentFailures, backupPaymentFailures });
+    const {
+      edgeRps, apiRps, queue, available, reserved, sold, paymentSuccesses, paymentFailures, uncertainPayments,
+      primaryPaymentSuccesses, primaryPaymentFailures, backupPaymentSuccesses, backupPaymentFailures,
+    } = this.currentMetrics();
+    this.history.push({
+      second: this.second, edgeRps, apiRps, queue, available, reserved, sold, paymentSuccesses, paymentFailures, uncertainPayments,
+      primaryPaymentSuccesses, primaryPaymentFailures, backupPaymentSuccesses, backupPaymentFailures,
+      queueEntriesPerSecond: this.flow.queued, checkoutAdmissionsPerSecond: this.flow.admitted,
+    });
     if (this.history.length > historyLimit) this.history.shift();
   }
 

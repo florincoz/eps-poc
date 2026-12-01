@@ -59,7 +59,17 @@ describe('festival launch simulation', () => {
     expect(metrics.paymentFailures).toBeGreaterThan(0);
     expect(metrics.primaryPaymentFailures).toBe(metrics.paymentFailures);
     expect(metrics.backupPaymentFailures).toBe(0);
-    expect(history.at(-1)).toMatchObject({ primaryPaymentFailures: metrics.primaryPaymentFailures, backupPaymentFailures: 0 });
+    expect(metrics.primaryPaymentSuccesses).toBe(metrics.paymentSuccesses);
+    expect(metrics.backupPaymentSuccesses).toBe(0);
+    expect(history[0]).toMatchObject({ available: inventoryCapacity, reserved: 0, sold: 0, paymentSuccesses: 0, paymentFailures: 0 });
+    expect(history.at(-1)).toMatchObject({ available: 0, reserved: 0, sold: inventoryCapacity, paymentSuccesses: metrics.paymentSuccesses });
+    for (const sample of history) {
+      expect(sample.available + sample.reserved + sample.sold).toBe(inventoryCapacity);
+      expect(sample.paymentSuccesses).toBe(sample.primaryPaymentSuccesses + sample.backupPaymentSuccesses);
+      expect(sample.paymentFailures).toBe(sample.primaryPaymentFailures + sample.backupPaymentFailures);
+      expect(sample.paymentSuccesses).toBeLessThanOrEqual(sample.sold);
+      expect(sample.sold).toBeLessThanOrEqual(sample.paymentSuccesses * 2);
+    }
     expect(metrics.expiredReservations).toBeGreaterThan(0);
     expect(metrics.duplicateWebhooks).toBeGreaterThan(0);
     expect(metrics.webhooksAccepted).toBe(metrics.paymentSuccesses + metrics.paymentFailures);
@@ -83,6 +93,13 @@ describe('festival launch simulation', () => {
     expect(disrupted.metrics.backupPayments).toBeGreaterThan(0);
     expect(disrupted.metrics.primaryPaymentFailures).toBe(beforeOutage.metrics.primaryPaymentFailures);
     expect(disrupted.metrics.backupPaymentFailures).toBeGreaterThan(0);
+    expect(disrupted.metrics.primaryPaymentSuccesses).toBe(beforeOutage.metrics.primaryPaymentSuccesses);
+    expect(disrupted.metrics.backupPaymentSuccesses).toBeGreaterThan(0);
+    expect(disrupted.history.at(-1)).toMatchObject({
+      second: disrupted.elapsedSeconds, queue: disrupted.metrics.queue, available: disrupted.metrics.available,
+      queueEntriesPerSecond: disrupted.flow.queued, checkoutAdmissionsPerSecond: disrupted.flow.admitted,
+      uncertainPayments: disrupted.metrics.uncertainPayments, backupPaymentSuccesses: disrupted.metrics.backupPaymentSuccesses,
+    });
     expect(disrupted.flow.primaryPayments).toBe(0);
     expect(disrupted.flow.backupPayments).toBeGreaterThan(0);
 
