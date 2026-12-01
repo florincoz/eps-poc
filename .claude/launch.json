@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "app",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev:app"],
+      "port": 5173
+    },
+    {
+      "name": "dashboard-app",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev:dashboard-app"],
+      "port": 5174
+    },
+    {
+      "name": "office-app",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev:office-app"],
+      "port": 5175
+    }
+  ]
+}
