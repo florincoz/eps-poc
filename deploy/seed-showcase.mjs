@@ -6,6 +6,7 @@ import { TicketInventoryService } from '../dist/libs/common/ticket-inventory/tic
 
 const merchantId = 'c82f46e4-7fab-4dae-aa77-aea4808c82ba';
 const sql = new URL('./showcase.sql', import.meta.url);
+const searchEventsSql = new URL('./showcase-search-events.sql', import.meta.url);
 
 export const showcaseAccounts = [
   { role: 'User', email: 'guest@nibiru.test', name: 'Showcase Guest' },
@@ -66,16 +67,24 @@ async function openShowcaseSales(manager) {
 
 export function seedShowcase(database, passwords) {
   return database.transaction(async (manager) => {
-    if (await showcaseExists(manager)) return 'Showcase data already exists.';
-    const [{ hasData }] = await manager.query(`
-      SELECT (EXISTS (SELECT 1 FROM events) OR EXISTS (SELECT 1 FROM customers)
-        OR EXISTS (SELECT 1 FROM merchants) OR EXISTS (SELECT 1 FROM users)
-        OR EXISTS (SELECT 1 FROM analytics_activity)) AS "hasData"
-    `);
-    if (hasData) return 'Skipped showcase seeding because the database already contains data.';
+    const alreadySeeded = await showcaseExists(manager);
+    if (!alreadySeeded) {
+      const [{ hasData }] = await manager.query(`
+        SELECT (EXISTS (SELECT 1 FROM events) OR EXISTS (SELECT 1 FROM customers)
+          OR EXISTS (SELECT 1 FROM merchants) OR EXISTS (SELECT 1 FROM users)
+          OR EXISTS (SELECT 1 FROM analytics_activity)) AS "hasData"
+      `);
+      if (hasData) return 'Skipped showcase seeding because the database already contains data.';
 
-    await seedAccounts(manager, passwords);
-    await manager.query(await readFile(sql, 'utf8'));
+      await seedAccounts(manager, passwords);
+      await manager.query(await readFile(sql, 'utf8'));
+    }
+
+    const [{ added }] = await manager.query(await readFile(searchEventsSql, 'utf8'), [merchantId]);
+    if (alreadySeeded) {
+      return added ? `Added ${added} events to the showcase catalog.` : 'Showcase data already exists.';
+    }
+
     await openShowcaseSales(manager);
     return 'Showcase accounts, events, analytics, and ticket inventory are ready.';
   });

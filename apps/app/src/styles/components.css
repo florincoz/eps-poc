@@ -523,44 +523,6 @@
   font-size: clamp(2rem, 3.2vw, 2.9rem);
 }
 
-.match-reason {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px dashed rgba(255, 255, 255, 0.09);
-  color: var(--text-muted);
-  font-size: 0.8rem;
-}
-
-.event-card__body > .match-reason {
-  margin-top: auto;
-}
-
-.match-reason mark {
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: rgba(255, 138, 76, 0.16);
-  color: var(--ember-soft);
-}
-
-.match-reason__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ember);
-}
-
-.match-reason--semantic {
-  color: var(--violet-soft);
-}
-
-.match-reason--semantic svg {
-  color: var(--violet);
-}
-
 /* Skeletons */
 
 .skeleton {

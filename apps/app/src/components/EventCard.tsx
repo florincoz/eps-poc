@@ -4,41 +4,14 @@ import { Link } from '../router/router';
 import { describeTiming, formatDateBadge, formatShortSchedule } from '../utils/event-dates';
 import { describePlace, isOnlineOnly } from '../utils/event-location';
 import { CoverImage } from './CoverImage';
-import { ClockIcon, GlobeIcon, PinIcon, SparkleIcon } from './Icons';
-
-export function MatchReason({ matchedTerms }: { matchedTerms: string[] }) {
-  if (matchedTerms.length === 0) {
-    return (
-      <p className="match-reason match-reason--semantic">
-        <SparkleIcon /> Matched by meaning
-      </p>
-    );
-  }
-  return (
-    <p className="match-reason">
-      <span className="match-reason__dot" aria-hidden="true" />
-      Mentions
-      {matchedTerms.slice(0, 3).map((term, index, visibleTerms) => (
-        <span key={term}>
-          <mark>{term}</mark>
-          {index < visibleTerms.length - 1 && ','}
-        </span>
-      ))}
-      {matchedTerms.length > 3 && <span>+{matchedTerms.length - 3}</span>}
-    </p>
-  );
-}
+import { ClockIcon, GlobeIcon, PinIcon } from './Icons';
 
 export function EventCard({
   event,
-  rank,
-  matchedTerms,
   variant = 'default',
   index = 0,
 }: {
   event: EventSummaryInterface;
-  rank?: number;
-  matchedTerms?: string[];
   variant?: 'default' | 'featured';
   index?: number;
 }) {
@@ -59,11 +32,7 @@ export function EventCard({
           <span>{badge.month}</span>
           <strong>{badge.day}</strong>
         </div>
-        {rank !== undefined && (
-          <span className="event-card__rank">
-            {isFeatured ? 'Top match' : `#${String(rank).padStart(2, '0')}`}
-          </span>
-        )}
+        {isFeatured && <span className="event-card__rank">Top match</span>}
         <span className={`event-card__timing ${timing === 'Happening now' ? 'is-live' : ''}`}>{timing}</span>
       </div>
       <div className="event-card__body">
@@ -77,7 +46,6 @@ export function EventCard({
         {isFeatured && event.description && (
           <p className="event-card__excerpt">{event.description}</p>
         )}
-        {matchedTerms && <MatchReason matchedTerms={matchedTerms} />}
       </div>
     </Link>
   );

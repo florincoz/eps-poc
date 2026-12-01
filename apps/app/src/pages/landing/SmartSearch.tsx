@@ -5,12 +5,11 @@ import { useTypewriter } from '../../hooks/useTypewriter';
 export const maximumQueryLength = 500;
 
 export const examplePrompts = [
-  'Something family-friendly with live music in Bucharest',
-  'A quiet jazz evening for two, somewhere cozy',
-  'A tech meetup where I can learn about AI and meet founders',
-  'Outdoor plans for the kids this weekend',
-  'A rooftop party with a view and good DJs',
-  'An online workshop I can join from home after work',
+  'Family-friendly live music in Bucharest',
+  'A quiet jazz evening for two',
+  'Meet founders working on AI in Cluj',
+  'Rooftop DJs and a view of Bucharest',
+  'An online painting workshop after work',
 ];
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -120,18 +119,15 @@ export function SmartSearch({
         <button
           type="button"
           className="button button--primary composer__submit"
+          aria-label="Search"
           onClick={onSubmit}
           disabled={!value.trim()}
         >
           {isSearching ? <span className="spinner spinner--dark" aria-hidden="true" /> : <ReturnKeyIcon />}
-          <span>Search</span>
+          <span className="composer__submit-label">Search</span>
         </button>
       </div>
       <div className="composer__footer" id="smart-search-help">
-        <span className="composer__mode">
-          <span className="pulse-dot" aria-hidden="true" />
-          Searches by meaning, not just keywords
-        </span>
         <span className="composer__keys" aria-hidden="true">
           <kbd>/</kbd> focus <kbd>↵</kbd> search <kbd>esc</kbd> clear
         </span>

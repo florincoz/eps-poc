@@ -19,7 +19,7 @@ export function SiteFooter() {
           <div>
             <h4>Discover</h4>
             <a href="/">Upcoming events</a>
-            <a href="/#how-it-works">How smart search works</a>
+            <a href="/#how-it-works">Search examples</a>
           </div>
           <div>
             <h4>Organizers</h4>
@@ -31,7 +31,6 @@ export function SiteFooter() {
       </div>
       <div className="site-footer__legal">
         <span>© {new Date().getFullYear()} {platformName} · Proof of concept</span>
-        <span className="mono">Hybrid search · Embeddings · Reranking</span>
       </div>
     </footer>
   );

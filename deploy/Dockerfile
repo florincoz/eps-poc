@@ -13,5 +13,5 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /workspace/node_modules ./node_modules
 COPY --from=build /workspace/dist/libs ./dist/libs
-COPY deploy/bootstrap.mjs deploy/seed-showcase.mjs deploy/showcase.sql ./deploy/
+COPY deploy/bootstrap.mjs deploy/seed-showcase.mjs deploy/showcase.sql deploy/showcase-search-events.sql ./deploy/
 ENTRYPOINT ["node", "deploy/bootstrap.mjs"]
