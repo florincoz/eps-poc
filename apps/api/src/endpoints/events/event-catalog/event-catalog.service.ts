@@ -17,7 +17,7 @@ export class EventCatalogService {
   async listPublic(query: SearchEventsDto, tracking: AnalyticsRequestInterface) {
     const { q, limit, offset } = query;
     if (!q) {
-      return this.views.withCovers(await this.events.listPublished(undefined, limit, offset));
+      return this.views.withCovers(await this.events.listUpcomingPublished(limit, offset));
     }
     const ranked = await this.search.search(q, offset);
     const response = await this.views.withCovers(ranked.slice(offset, offset + limit));

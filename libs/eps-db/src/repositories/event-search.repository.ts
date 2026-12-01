@@ -12,8 +12,16 @@ export class EventSearchRepository {
     private readonly documents: Repository<EventSearchDocumentEntity>,
   ) {}
 
-  searchKeywords(query: string, limit: number): Promise<EventSearchCandidateInterface[]> {
-    const literal = '%' + query.replace(/[\\%_]/g, '\\$&') + '%';
+  async listPublishedCities(): Promise<string[]> {
+    const rows: { city: string }[] = await this.documents.query(`
+      SELECT DISTINCT city FROM events
+      WHERE status = 'published' AND deleted_at IS NULL AND city IS NOT NULL
+    `);
+    return rows.map(({ city }) => city);
+  }
+
+  searchKeywords(query: string, limit: number, cities: string[]): Promise<EventSearchCandidateInterface[]> {
+    const literal = query ? '%' + query.replace(/[\\%_]/g, '\\$&') + '%' : null;
     return this.documents.query(
       `WITH input AS (
          SELECT CASE WHEN count(*) > 0
@@ -26,12 +34,13 @@ export class EventSearchRepository {
        INNER JOIN events AS e ON e.id = d.event_id
        CROSS JOIN input
        WHERE e.status = 'published' AND e.deleted_at IS NULL
-         AND (d.document ILIKE $2 OR to_tsvector('simple', d.document) @@ input.terms)
+         AND (cardinality($4::text[]) = 0 OR e.city = ANY($4))
+         AND ($2::text IS NULL OR d.document ILIKE $2 OR to_tsvector('simple', d.document) @@ input.terms)
        ORDER BY (e.name ILIKE $2) DESC, (d.document ILIKE $2) DESC,
          ts_rank(to_tsvector('simple', d.document), input.terms) DESC NULLS LAST,
          e.starts_at ASC, e.id ASC
        LIMIT $3`,
-      [query, literal, limit],
+      [query, literal, limit, cities],
     );
   }
 
@@ -39,16 +48,18 @@ export class EventSearchRepository {
     embedding: number[],
     model: string,
     limit: number,
+    cities: string[],
   ): Promise<EventSearchCandidateInterface[]> {
     return this.documents.query(
       `SELECT d.event_id AS "eventId", d.document
        FROM event_search_documents AS d
        INNER JOIN events AS e ON e.id = d.event_id
        WHERE e.status = 'published' AND e.deleted_at IS NULL
+         AND (cardinality($4::text[]) = 0 OR e.city = ANY($4))
          AND d.embedding_model = $2 AND vector_dims(d.embedding) = vector_dims($1::vector)
        ORDER BY d.embedding <=> $1::vector, e.starts_at ASC, e.id ASC
        LIMIT $3`,
-      [this.vectorLiteral(embedding), model, limit],
+      [this.vectorLiteral(embedding), model, limit, cities],
     );
   }
 

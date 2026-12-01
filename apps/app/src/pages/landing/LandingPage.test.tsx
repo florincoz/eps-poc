@@ -5,6 +5,7 @@ import { eventSummary } from '../../test-support/event-fixture';
 import { LandingPage } from './LandingPage';
 
 vi.mock('../../api/events-api', () => ({ listPublishedEvents: vi.fn() }));
+vi.mock('./FeaturedEventSpotlight', () => ({ FeaturedEventSpotlight: () => null }));
 vi.mock('./Starfield', () => ({ Starfield: () => null }));
 
 describe('LandingPage search results', () => {
@@ -22,5 +23,21 @@ describe('LandingPage search results', () => {
       'Jazz in the Attic',
     ]);
     expect(screen.queryByText(/matched by meaning|understood by meaning|mentions|what we understood/i)).toBeNull();
+  });
+
+  it('keeps ended events out of the Upcoming list when a page contains them', async () => {
+    const now = Date.now();
+    const hour = 3_600_000;
+    vi.mocked(listPublishedEvents).mockResolvedValueOnce([
+      eventSummary({ id: 'expired', name: 'Finished Show', startsAt: new Date(now - 4 * hour).toISOString(), endsAt: null }),
+      eventSummary({
+        id: 'live', name: 'Live Concert', startsAt: new Date(now - hour).toISOString(),
+        endsAt: new Date(now + hour).toISOString(),
+      }),
+    ]);
+
+    render(<LandingPage />);
+    await screen.findByRole('heading', { name: 'Live Concert' });
+    expect(screen.queryByRole('heading', { name: 'Finished Show' })).toBeNull();
   });
 });

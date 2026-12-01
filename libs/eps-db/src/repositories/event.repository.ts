@@ -1,6 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, In, IsNull, Not, Repository, type EntityManager, type FindOptionsWhere } from 'typeorm';
+import { In, IsNull, Not, Repository, type EntityManager, type FindOptionsWhere } from 'typeorm';
 import { CustomerEventEntity } from '../entities/customer-event.entity';
 import { CustomerEntity } from '../entities/customer.entity';
 import { EventAttendeeEntity } from '../entities/event-attendee.entity';
@@ -100,29 +100,19 @@ export class EventRepository {
       .getOne();
   }
 
-  findPublishedByIds(ids: string[]): Promise<EventEntity[]> {
-    return this.events.findBy({ id: In(ids), status: EventStatusEnum.Published });
+  findPublishedByIds(ids: string[], cities: string[] = []): Promise<EventEntity[]> {
+    return this.events.findBy({
+      id: In(ids),
+      status: EventStatusEnum.Published,
+      ...(cities.length ? { city: In(cities) } : {}),
+    });
   }
 
-  listPublished(search: string | undefined, limit: number, offset: number): Promise<EventEntity[]> {
-    const query = this.events
+  listUpcomingPublished(limit: number, offset: number): Promise<EventEntity[]> {
+    return this.events
       .createQueryBuilder('event')
-      .where('event.status = :status', { status: EventStatusEnum.Published });
-    if (search) {
-      const pattern = '%' + search.replace(/[\\%_]/g, '\\$&') + '%';
-      query.andWhere(
-        new Brackets((match) => {
-          match
-            .where('event.name ILIKE :pattern')
-            .orWhere('event.description ILIKE :pattern')
-            .orWhere('event.venueName ILIKE :pattern')
-            .orWhere('event.city ILIKE :pattern')
-            .orWhere('event.address ILIKE :pattern');
-        }),
-        { pattern },
-      );
-    }
-    return query
+      .where('event.status = :status', { status: EventStatusEnum.Published })
+      .andWhere("COALESCE(event.endsAt, event.startsAt + interval '3 hours') > now()")
       .orderBy('event.startsAt', 'ASC')
       .addOrderBy('event.id', 'ASC')
       .take(limit)

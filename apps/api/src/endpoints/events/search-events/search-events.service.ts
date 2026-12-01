@@ -8,6 +8,7 @@ import { OpenAiEmbeddingsService } from '@eps-nibiru/openai';
 import { Injectable, Logger } from '@nestjs/common';
 import { VoyageRerankerService } from '../../../common/voyage-reranker/voyage-reranker.service';
 import { toProviderDocument } from '../event-search-text.utils';
+import { resolveSearchLocation } from './search-location.utils';
 
 const candidatesPerBranch = 60;
 const maximumRankedEvents = 100;
@@ -28,9 +29,10 @@ export class SearchEventsService {
     if (offset >= maximumRankedEvents) {
       return [];
     }
+    const { cities, cityOnly } = resolveSearchLocation(query, await this.documents.listPublishedCities());
     const [keywords, semantic] = await Promise.all([
-      this.documents.searchKeywords(query, candidatesPerBranch),
-      this.findSemanticCandidates(query),
+      this.documents.searchKeywords(cityOnly ? '' : query, candidatesPerBranch, cities),
+      this.findSemanticCandidates(query, cities),
     ]);
     const candidates = this.mergeCandidates(keywords, semantic);
     if (candidates.length === 0) {
@@ -40,6 +42,7 @@ export class SearchEventsService {
     const ordered = await this.rerank(query, candidates);
     const events = await this.events.findPublishedByIds(
       ordered.map((candidate) => candidate.eventId),
+      cities,
     );
     const byId = new Map(events.map((event) => [event.id, event]));
     return ordered.flatMap(({ eventId }) => {
@@ -48,7 +51,7 @@ export class SearchEventsService {
     });
   }
 
-  private async findSemanticCandidates(query: string): Promise<EventSearchCandidateInterface[]> {
+  private async findSemanticCandidates(query: string, cities: string[]): Promise<EventSearchCandidateInterface[]> {
     if (!this.embeddings.isConfigured()) {
       return [];
     }
@@ -61,6 +64,7 @@ export class SearchEventsService {
         embedding,
         this.embeddings.modelName,
         candidatesPerBranch,
+        cities,
       );
     } catch {
       this.logger.warn('Event vector search is unavailable; using keyword matches');

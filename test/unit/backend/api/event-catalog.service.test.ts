@@ -9,7 +9,7 @@ function events(count: number) {
 }
 
 function createService() {
-  const repository = { listPublished: vi.fn().mockResolvedValue(events(3)), findPublishedById: vi.fn() };
+  const repository = { listUpcomingPublished: vi.fn().mockResolvedValue(events(3)), findPublishedById: vi.fn() };
   const views = { withCovers: vi.fn(async (list: unknown[]) => list), withDetails: vi.fn(async (event: object) => ({ ...event, images: [] })) };
   const search = { search: vi.fn() };
   const capture = { recordSearch: vi.fn(), recordDetailView: vi.fn() };
@@ -24,10 +24,10 @@ beforeEach(() => {
 });
 
 describe('EventCatalogService', () => {
-  it('browses published events without searching', async () => {
+  it('browses upcoming published events without searching', async () => {
     const result = await setup.service.listPublic({ limit: 20, offset: 0 } as never, tracking);
     expect(result).toHaveLength(3);
-    expect(setup.repository.listPublished).toHaveBeenCalledWith(undefined, 20, 0);
+    expect(setup.repository.listUpcomingPublished).toHaveBeenCalledWith(20, 0);
     expect(setup.search.search).not.toHaveBeenCalled();
   });
 

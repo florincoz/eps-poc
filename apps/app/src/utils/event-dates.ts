@@ -92,7 +92,7 @@ export function formatViewerTimeIfDifferent(event: EventInterface): string | nul
 
 export function describeTiming(event: EventInterface, now = Date.now()): string {
   const startsAt = new Date(event.startsAt).getTime();
-  const endsAt = event.endsAt ? new Date(event.endsAt).getTime() : startsAt + 3 * 3_600_000;
+  const endsAt = eventEndTime(event);
   if (now >= startsAt && now < endsAt) {
     return 'Happening now';
   }
@@ -122,7 +122,11 @@ function dayKeyIso(timestamp: number, timeZone: string) {
 }
 
 export function hasEnded(event: EventInterface, now = Date.now()): boolean {
-  return describeTiming(event, now) === 'Ended';
+  return now >= eventEndTime(event);
+}
+
+function eventEndTime(event: EventInterface): number {
+  return event.endsAt ? Date.parse(event.endsAt) : Date.parse(event.startsAt) + 3 * 3_600_000;
 }
 
 export function formatMemberSince(isoDate: string) {

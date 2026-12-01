@@ -23,12 +23,11 @@ export function FeaturedEventSpotlight() {
     return () => controller.abort();
   }, []);
 
-  const upcoming = featuredEvents.filter((event) => !hasEnded(event));
-  const mainEvent = upcoming[0] ?? featuredEvents[featuredEvents.length - 1];
+  const [mainEvent, ...upcoming] = featuredEvents.filter((event) => !hasEnded(event));
   if (!mainEvent) {
     return null;
   }
-  const otherDates = upcoming.filter((event) => event.id !== mainEvent.id).slice(0, 3);
+  const otherDates = upcoming.slice(0, 3);
 
   return (
     <section className="spotlight" aria-labelledby="spotlight-title">

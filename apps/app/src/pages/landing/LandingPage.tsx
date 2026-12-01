@@ -7,6 +7,7 @@ import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { maximumRankedResults, useEventFeed } from '../../hooks/useEventFeed';
 import { navigateTo, useLocationPath } from '../../router/router';
 import { rememberDiscoverPath } from '../../utils/discover-path';
+import { hasEnded } from '../../utils/event-dates';
 import { forgetRecentSearches, readRecentSearches, rememberRecentSearch } from '../../utils/recent-searches';
 import { FeaturedEventSpotlight } from './FeaturedEventSpotlight';
 import { SearchExamples } from './SearchExamples';
@@ -84,7 +85,8 @@ export function LandingPage() {
     flushDraft('');
   }
 
-  const resultCountLabel = feed.hasMore ? `${feed.events.length}+` : String(feed.events.length);
+  const events = isSearchMode ? feed.events : feed.events.filter((event) => !hasEnded(event));
+  const resultCountLabel = feed.hasMore ? `${events.length}+` : String(events.length);
   const showingResolvedSearch = isSearchMode && feed.resolvedQuery === activeQuery;
 
   return (
@@ -174,9 +176,9 @@ export function LandingPage() {
               <h2 className="display display--section">
                 {feed.status === 'loading' && !showingResolvedSearch ? (
                   <>Searching for “{activeQuery}”…</>
-                ) : feed.status === 'ready' && feed.events.length > 0 ? (
+                ) : feed.status === 'ready' && events.length > 0 ? (
                   <>
-                    {resultCountLabel} {feed.events.length === 1 ? 'event matches' : 'events match'}{' '}
+                    {resultCountLabel} {events.length === 1 ? 'event matches' : 'events match'}{' '}
                     <em>“{feed.resolvedQuery}”</em>
                   </>
                 ) : (
@@ -206,7 +208,7 @@ export function LandingPage() {
         </div>
 
         <div className={`discover__results ${feed.status === 'loading' || isPendingTyping ? 'is-refreshing' : ''}`}>
-          {feed.status === 'loading' && feed.events.length === 0 && <EventCardSkeletons />}
+          {feed.status === 'loading' && events.length === 0 && <EventCardSkeletons />}
 
           {feed.status === 'error' && (
             <ErrorState
@@ -216,7 +218,7 @@ export function LandingPage() {
             />
           )}
 
-          {feed.status === 'ready' && feed.events.length === 0 &&
+          {feed.status === 'ready' && events.length === 0 &&
             (isSearchMode ? (
               <EmptyState
                 icon={<SearchIcon />}
@@ -250,10 +252,10 @@ export function LandingPage() {
               </EmptyState>
             ))}
 
-          {feed.events.length > 0 && feed.status !== 'error' && (
+          {events.length > 0 && feed.status !== 'error' && (
             <>
               <div className={showingResolvedSearch ? 'event-grid event-grid--ranked' : 'event-grid'}>
-                {feed.events.map((event, index) => (
+                {events.map((event, index) => (
                   <EventCard
                     key={event.id}
                     event={event}
@@ -271,7 +273,7 @@ export function LandingPage() {
                   </button>
                 ) : (
                   isSearchMode &&
-                  feed.events.length >= maximumRankedResults && (
+                  events.length >= maximumRankedResults && (
                     <p className="discover__cap">
                       Showing the {maximumRankedResults} most relevant matches. Add detail to your
                       description to narrow them down.

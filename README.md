@@ -71,13 +71,15 @@ Send the returned access token as `Authorization: Bearer <token>` on protected r
 
 ## Customer API
 
-The customer API runs on port 3000. Anyone can browse published events with `GET /events`, search with `GET /events?q=family-friendly+live+music+in+Bucharest&limit=20&offset=0`, or load one with `GET /events/:eventId`. The detail response includes images and counts for attendance and likes.
+The customer API runs on port 3000. `GET /events` lists published events that are upcoming or in progress. For events without an end time, the feed treats the event as in progress for three hours after it starts. Search with `GET /events?q=family-friendly+live+music+in+Bucharest&limit=20&offset=0` or load a published event with `GET /events/:eventId`. The detail response includes images and counts for attendance and likes.
 
 ### Smart event search
 
 Set `OPENAI_API_KEY` and `VOYAGE_API_KEY` in `.env`. The customer API uses `OPENAI_EMBEDDING_MODEL` to embed event text and search queries. It uses `VOYAGE_RERANK_MODEL` to rerank the combined keyword and vector matches. The defaults are listed in `.env.example`. Search responses use the existing event array and support pagination across up to 100 ranked candidates. Query text can be up to 500 characters. Provider calls use up to 2,000 characters of event text, with the event name, location, and dates first.
 
 The migration queues existing events. The customer API's background worker embeds new events and changes to searchable fields every few seconds. Only published events enter the search results. Keyword search works while embeddings are pending or OpenAI is unavailable. If Voyage is unavailable, the API returns candidates in their combined retrieval order.
+
+The embedding text includes the venue, street address, city, postal code, and country code when supplied. Explicit searches that name a single catalog city, such as “live music in Bucharest,” scope keyword and vector candidates to that city before reranking. The city check ignores accents, and translated place names can still match through hybrid retrieval. A named catalog city also works as a standalone keyword search.
 
 | Method | Route | Access and request |
 | --- | --- | --- |

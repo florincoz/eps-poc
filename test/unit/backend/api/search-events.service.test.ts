@@ -11,7 +11,11 @@ function publishedEvents(ids: string[]) {
 
 function createService() {
   const events = { findPublishedByIds: vi.fn(async (ids: string[]) => publishedEvents(ids)) };
-  const documents = { searchKeywords: vi.fn(), searchEmbeddings: vi.fn() };
+  const documents = {
+    listPublishedCities: vi.fn(async () => ['Bucharest', 'Cluj-Napoca', 'Brașov', 'brasov']),
+    searchKeywords: vi.fn(),
+    searchEmbeddings: vi.fn(),
+  };
   const embeddings = { isConfigured: vi.fn(() => true), embed: vi.fn(async () => [0.1, 0.2]), modelName: 'test-embedding' };
   const reranker = { isConfigured: vi.fn(() => false), rerank: vi.fn() };
   const service = new SearchEventsService(events as never, documents as never, embeddings as never, reranker as never);
@@ -39,6 +43,44 @@ describe('SearchEventsService', () => {
     setup.reranker.rerank.mockResolvedValue([2, 0, 1]);
     const results = await setup.service.search('rooftop party', 0);
     expect(results.map((event) => event.id)).toEqual(['c', 'a', 'b']);
+  });
+
+  it('scopes keyword and embedding candidates to the named city before reranking', async () => {
+    setup.documents.searchKeywords.mockResolvedValue([candidate('local')]);
+    setup.documents.searchEmbeddings.mockResolvedValue([candidate('semantic')]);
+    setup.reranker.isConfigured.mockReturnValue(true);
+    setup.reranker.rerank.mockResolvedValue([1, 0]);
+
+    const query = 'family activities în Brasov';
+    const results = await setup.service.search(query, 0);
+    const cityNames = ['Brașov', 'brasov'];
+    expect(setup.documents.searchKeywords).toHaveBeenCalledWith(query, 60, cityNames);
+    expect(setup.documents.searchEmbeddings).toHaveBeenCalledWith([0.1, 0.2], 'test-embedding', 60, cityNames);
+    expect(setup.events.findPublishedByIds).toHaveBeenCalledWith(['semantic', 'local'], cityNames);
+    expect(results.map((event) => event.id)).toEqual(['semantic', 'local']);
+  });
+
+  it.each([
+    ['in Cluj-Napoca', '', ['Cluj-Napoca']],
+    ['Brasov', '', ['Brașov', 'brasov']],
+    ['a concert near Cluj', 'a concert near Cluj', []],
+    ['jazz in Bucharest or Cluj-Napoca', 'jazz in Bucharest or Cluj-Napoca', []],
+  ])('handles the city in %s during keyword search', async (query, keywordQuery, cities) => {
+    setup.documents.searchKeywords.mockResolvedValue([]);
+    setup.embeddings.isConfigured.mockReturnValue(false);
+
+    await setup.service.search(query, 0);
+    expect(setup.documents.searchKeywords).toHaveBeenCalledWith(keywordQuery, 60, cities);
+  });
+
+  it('keeps translated city names eligible for unscoped hybrid retrieval', async () => {
+    setup.documents.searchKeywords.mockResolvedValue([]);
+    setup.documents.searchEmbeddings.mockResolvedValue([candidate('local')]);
+
+    const query = 'jazz în București';
+    await expect(setup.service.search(query, 0)).resolves.toEqual(publishedEvents(['local']));
+    expect(setup.embeddings.embed).toHaveBeenCalledWith(query, expect.anything());
+    expect(setup.documents.searchEmbeddings).toHaveBeenCalledWith([0.1, 0.2], 'test-embedding', 60, []);
   });
 
   it('falls back to keyword matches when the embedding provider fails', async () => {
