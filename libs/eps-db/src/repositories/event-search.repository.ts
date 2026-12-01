@@ -6,6 +6,7 @@ import type { EventEmbeddingJobInterface } from '../interfaces/event-embedding-j
 import type { EventSearchCandidateInterface } from '../interfaces/event-search-candidate.interface';
 
 const minimumFallbackSimilarity = 0.35;
+const documentWithCategory = "concat_ws(E'\\n', 'Category: ' || NULLIF(btrim(e.category), ''), d.document)";
 
 @Injectable()
 export class EventSearchRepository {
@@ -24,31 +25,37 @@ export class EventSearchRepository {
 
   searchKeywords(query: string, limit: number, cities: string[]): Promise<EventSearchCandidateInterface[]> {
     const literal = query ? '%' + query.replace(/[\\%_]/g, '\\$&') + '%' : null;
+    const words = query.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu);
+    const categoryPrefix = words?.length === 1 && words[0].length >= 3 ? `${words[0]}%` : null;
     return this.documents.query(
       `WITH input AS (
          SELECT CASE WHEN count(*) > 0
            THEN to_tsquery('simple', string_agg(quote_literal(token), ' | '))
          END AS terms,
+         phraseto_tsquery('simple', $1) AS phrase,
          plainto_tsquery('english', $1) AS english_terms,
          plainto_tsquery('romanian', $1) AS romanian_terms
          FROM unnest(tsvector_to_array(to_tsvector('simple', $1))) AS lexemes(token)
        )
-       SELECT d.event_id AS "eventId", d.document,
-         ($2::text IS NULL OR topic.content ILIKE $2
+       SELECT d.event_id AS "eventId", ${documentWithCategory} AS document,
+         ($2::text IS NULL OR category.matches
+           OR to_tsvector('simple', topic.content) @@ input.phrase
            OR to_tsvector('english', topic.content) @@ input.english_terms
            OR to_tsvector('romanian', topic.content) @@ input.romanian_terms) AS "matchesWithoutReranking"
        FROM event_search_documents AS d
        INNER JOIN events AS e ON e.id = d.event_id
        CROSS JOIN input
        CROSS JOIN LATERAL (SELECT concat_ws(' ', e.name, e.description, e.category, e.venue_name) AS content) AS topic
+       CROSS JOIN LATERAL (SELECT coalesce(e.category ILIKE $5, false) AS matches) AS category
        WHERE e.status = 'published' AND e.deleted_at IS NULL
          AND (cardinality($4::text[]) = 0 OR e.city = ANY($4))
-         AND ($2::text IS NULL OR d.document ILIKE $2 OR to_tsvector('simple', d.document) @@ input.terms)
-       ORDER BY (e.name ILIKE $2) DESC, (d.document ILIKE $2) DESC,
+         AND ($2::text IS NULL OR category.matches OR d.document ILIKE $2
+           OR to_tsvector('simple', d.document) @@ input.terms)
+       ORDER BY category.matches DESC, (e.name ILIKE $2) DESC, (d.document ILIKE $2) DESC,
          ts_rank(to_tsvector('simple', d.document), input.terms) DESC NULLS LAST,
          e.starts_at ASC, e.id ASC
        LIMIT $3`,
-      [query, literal, limit, cities],
+      [query, literal, limit, cities, categoryPrefix],
     );
   }
 
@@ -59,7 +66,7 @@ export class EventSearchRepository {
     cities: string[],
   ): Promise<EventSearchCandidateInterface[]> {
     return this.documents.query(
-      `SELECT d.event_id AS "eventId", d.document,
+      `SELECT d.event_id AS "eventId", ${documentWithCategory} AS document,
          (1 - (d.embedding <=> $1::vector) >= $5) AS "matchesWithoutReranking"
        FROM event_search_documents AS d
        INNER JOIN events AS e ON e.id = d.event_id

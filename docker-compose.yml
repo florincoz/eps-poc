@@ -83,7 +83,7 @@ services:
       OPENAI_EMBEDDING_MODEL: "${OPENAI_EMBEDDING_MODEL:-}"
       VOYAGE_API_KEY: "${VOYAGE_API_KEY:-}"
       VOYAGE_RERANK_MODEL: "${VOYAGE_RERANK_MODEL:-}"
-      VOYAGE_RERANK_MIN_SCORE: "${VOYAGE_RERANK_MIN_SCORE:-0.5}"
+      VOYAGE_RERANK_MIN_SCORE: "${VOYAGE_RERANK_MIN_SCORE:-0.3}"
     volumes:
       - customer-secrets:/run/eps-config:ro
 

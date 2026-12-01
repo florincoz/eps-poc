@@ -459,4 +459,16 @@ test('analytics capture, report scopes, forecasts, and provider fallback', async
     const archived = await dashboard(`/analytics/revenue?eventId=${event.id}`, 200, { token: firstToken });
     assert.equal(archived.totals.find(({ currency }) => currency === 'EUR').netTicketRevenueMinor, '6500');
   });
+
+  await context.test('keyword search finds abbreviated categories and excludes incidental substrings', async () => {
+    const technology = await createEvent(firstToken, 'Building reliable software', { category: 'Technology' });
+    const nightclub = await createEvent(firstToken, 'Warehouse Techno', { category: 'Nightlife' });
+    for (const id of [technology.id, nightclub.id]) {
+      await office(`/events/${id}/approve`, 204, { token: admin, method: 'POST' });
+    }
+
+    const query = new URLSearchParams({ q: `tech in ${city}` });
+    const results = await api(`/events?${query}`, 200);
+    assert.deepEqual(results.map(({ id }) => id), [technology.id]);
+  });
 });

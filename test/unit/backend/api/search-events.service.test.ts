@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SearchEventsService } from '../../../../apps/api/src/endpoints/events/search-events/search-events.service';
 
 function candidate(eventId: string, matchesWithoutReranking = true) {
@@ -25,8 +25,11 @@ function createService() {
 let setup: ReturnType<typeof createService>;
 
 beforeEach(() => {
+  vi.stubEnv('VOYAGE_RERANK_MIN_SCORE', undefined);
   setup = createService();
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe('SearchEventsService', () => {
   it('ranks events found by both keyword and meaning above single matches', async () => {
@@ -62,6 +65,48 @@ describe('SearchEventsService', () => {
 
     const results = await setup.service.search('Street food', 0);
     expect(results.map((event) => event.id)).toEqual(['food-market', 'food-trucks']);
+  });
+
+  it('keeps technology events for a broad search with modest scores', async () => {
+    setup.documents.searchKeywords.mockResolvedValue([candidate('tech-workshop'), candidate('tech-talk')]);
+    setup.documents.searchEmbeddings.mockResolvedValue([candidate('techno-night', false)]);
+    setup.reranker.isConfigured.mockReturnValue(true);
+    setup.reranker.rerank.mockResolvedValue([
+      { index: 0, relevance_score: 0.41 },
+      { index: 1, relevance_score: 0.29 },
+      { index: 2, relevance_score: 0.27 },
+    ]);
+
+    await expect(setup.service.search('tech', 0)).resolves.toEqual(
+      publishedEvents(['tech-workshop', 'tech-talk']),
+    );
+  });
+
+  it('keeps embedding-supported music matches with the previous minimum score', async () => {
+    vi.stubEnv('VOYAGE_RERANK_MIN_SCORE', '0.5');
+    setup.documents.searchKeywords.mockResolvedValue([]);
+    setup.documents.searchEmbeddings.mockResolvedValue([
+      candidate('indie-show'), candidate('photo-exhibit', false), candidate('jazz-night'),
+    ]);
+    setup.reranker.isConfigured.mockReturnValue(true);
+    setup.reranker.rerank.mockResolvedValue([
+      { index: 0, relevance_score: 0.38 },
+      { index: 1, relevance_score: 0.31 },
+      { index: 2, relevance_score: 0.28 },
+    ]);
+
+    await expect(setup.service.search('muzica', 0)).resolves.toEqual(
+      publishedEvents(['indie-show', 'jazz-night']),
+    );
+  });
+
+  it('still returns no results for a broad query with weak retrieval and reranking', async () => {
+    setup.documents.searchKeywords.mockResolvedValue([]);
+    setup.documents.searchEmbeddings.mockResolvedValue([candidate('unrelated', false)]);
+    setup.reranker.isConfigured.mockReturnValue(true);
+    setup.reranker.rerank.mockResolvedValue([{ index: 0, relevance_score: 0.24 }]);
+
+    await expect(setup.service.search('parasailing', 0)).resolves.toEqual([]);
   });
 
   it('returns an empty result when the strongest reranked candidate is weak', async () => {

@@ -13,8 +13,8 @@ import { resolveSearchLocation } from './search-location.utils';
 const candidatesPerBranch = 60;
 const maximumRankedEvents = 100;
 const rankOffset = 60;
-const defaultMinimumRelevanceScore = 0.5;
-const minimumFractionOfBestScore = 0.8;
+const defaultMinimumRelevanceScore = 0.3;
+const maximumRelevanceScoreGap = 0.2;
 
 function minimumRelevanceScore(): number {
   const configured = process.env.VOYAGE_RERANK_MIN_SCORE?.trim();
@@ -47,7 +47,7 @@ export class SearchEventsService {
       return [];
     }
 
-    const ordered = keywordQuery ? await this.rerank(query, candidates) : candidates;
+    const ordered = keywordQuery ? await this.rerank(query, keywordQuery, candidates) : candidates;
     if (ordered.length === 0) return [];
     const events = await this.events.findPublishedByIds(
       ordered.map((candidate) => candidate.eventId),
@@ -108,19 +108,23 @@ export class SearchEventsService {
 
   private async rerank(
     query: string,
+    keywordQuery: string,
     candidates: EventSearchCandidateInterface[],
   ): Promise<EventSearchCandidateInterface[]> {
     if (this.reranker.isConfigured()) {
       try {
         const rankings = await this.reranker.rerank(
-          `Score each event against the requested activity and place. Treat incidental mentions as weak matches.\nSearch: ${query}`,
+          `Score each event against the requested activity and place. For a broad topic, use the event's main activity or category, including across languages. Treat incidental mentions as weak matches.\nSearch: ${query}`,
           candidates.map((candidate) => toProviderDocument(candidate.document)),
         );
-        const cutoff = Math.max(
-          minimumRelevanceScore(),
-          (rankings[0]?.relevance_score ?? 0) * minimumFractionOfBestScore,
-        );
-        return rankings.filter(({ relevance_score }) => relevance_score >= cutoff)
+        const minimumScore = minimumRelevanceScore();
+        const relativeCutoff = (rankings[0]?.relevance_score ?? 0) - maximumRelevanceScoreGap;
+        const singleTopic = keywordQuery.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu)?.length === 1;
+        return rankings
+          .filter(({ index, relevance_score }) =>
+            relevance_score >= relativeCutoff &&
+            (relevance_score >= minimumScore || (singleTopic && candidates[index].matchesWithoutReranking)),
+          )
           .map(({ index }) => candidates[index]);
       } catch {
         this.logger.warn('Event reranking is unavailable; using keyword and embedding evidence');
