@@ -241,6 +241,18 @@ Processor A is primary and B is the backup. A confirmed pre-charge technical fai
 
 The billing worker processes a durable PostgreSQL queue. On a confirmed mock capture it commits the Redis hold, issues one ticket per admission, and writes the existing revenue ledger. Guest status polling uses real backend responses and uses no payment credentials.
 
+### Payment webhooks
+
+The billing API accepts `POST /payments/webhooks/:provider` with a JSON body containing `attemptId` (the billing attempt UUID) and `outcome` (`succeeded`, `failed` for a confirmed decline, or `unavailable` for a confirmed technical failure before charge). An uncertain charge stays with the original processor until reconciliation confirms an outcome.
+
+Send a stable `Idempotency-Key` for each event and set `X-Payment-Signature` to `sha256=<hex digest>`. Compute the HMAC-SHA256 with the provider's secret over the UTF-8 bytes of `<provider>.<idempotency key>.` followed by the exact JSON request bytes. Set `BILLING_WEBHOOK_SECRET_PROCESSOR_A` or `BILLING_WEBHOOK_SECRET_PROCESSOR_B` to enable external deliveries for that processor. The first accepted delivery returns `200` with `{"duplicate":false}`. Identical retries return `{"duplicate":true}`, and an accepted key reused for a different payment event returns `409`. The mock worker records simulated outcomes automatically using keys prefixed with `mock:`.
+
+## EPS Mission Control Center
+
+After applying the database migrations, sign in to Office as an administrator and open **Mission Control**. The simulation schedules 100,000 visitors over 10 simulated minutes for a festival with 30,000 tickets. The clock runs at 10× speed and continues after the arrival window until the queue and pending payments clear. Inject bot traffic, a traffic surge, or a primary payment provider outage during a run. In a paused run, injections queue and start when you resume.
+
+The Office API hosts a shared in-memory simulation per API instance. Restarting the process resets the run. The waiting room shuffles eligible arrivals from the first 10 simulated seconds before admitting anyone. Later arrivals are shuffled in one-second batches and join behind the existing queue. The waiting room admits up to 125 visitors per simulated second into a maximum of 2,500 simultaneous checkouts. The dashboard shows simulated traffic, resource health, reservations, cumulative payment declines by processor, and recovery events. The scenario models its own inventory and providers independently of live customer orders and office provider settings.
+
 ## OpenAI
 
 Copy `.env.example` to `.env` and set `OPENAI_API_KEY` to make OpenAI requests. The local development commands and Docker Compose load these settings for the customer, merchant, and office APIs. Set `OPENAI_INFERENCE_MODEL` or `OPENAI_EMBEDDING_MODEL` to override the defaults in the example file.

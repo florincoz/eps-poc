@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Link, navigateTo, useLocationPath } from '../router/router';
 import { useOfficeSession } from '../session/OfficeSessionProvider';
 import { useToast } from '../toasts/ToastProvider';
-import { ArrowUpRightIcon, ChartIcon, GridIcon, InboxIcon, LogOutIcon } from './Icons';
+import { ArrowUpRightIcon, ChartIcon, GridIcon, InboxIcon, LogOutIcon, ShieldIcon } from './Icons';
 import { BrandMark } from './BrandMark';
 
 const customerAppUrl = import.meta.env.VITE_APP_URL ?? 'http://localhost:5173';
@@ -41,6 +41,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             className={`shell__nav-item ${pathname === '/analytics' || pathname.endsWith('/analytics') ? 'is-active' : ''}`}
           >
             <ChartIcon /> Analytics
+          </Link>
+          <Link to="/mission-control" className={`shell__nav-item ${pathname === '/mission-control' ? 'is-active' : ''}`}
+            aria-current={pathname === '/mission-control' ? 'page' : undefined}>
+            <ShieldIcon /> Mission Control
           </Link>
           <Link to="/payment-providers" className={`shell__nav-item ${pathname === '/payment-providers' ? 'is-active' : ''}`}
             aria-current={pathname === '/payment-providers' ? 'page' : undefined}>

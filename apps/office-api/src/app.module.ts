@@ -4,6 +4,7 @@ import { AnalyticsModule } from './endpoints/analytics/analytics.module';
 import { AuthModule } from './endpoints/auth/auth.module';
 import { BillingModule } from './endpoints/billing/billing.module';
 import { EventsModule } from './endpoints/events/events.module';
+import { MissionControlModule } from './endpoints/mission-control/mission-control.module';
 
-@Module({ imports: [EpsSqlDatabaseModule.forRoot(), AuthModule, EventsModule, AnalyticsModule, BillingModule] })
+@Module({ imports: [EpsSqlDatabaseModule.forRoot(), AuthModule, EventsModule, AnalyticsModule, BillingModule, MissionControlModule] })
 export class AppModule {}

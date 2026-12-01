@@ -1,6 +1,6 @@
 import { TicketInventoryService } from '@eps-nibiru/common';
 import {
-  CheckoutPaymentRepository, PaymentProviderRepository, TicketPaymentRepository,
+  CheckoutPaymentRepository, PaymentProviderRepository, PaymentWebhookRepository, TicketPaymentRepository,
   type CheckoutPaymentInterface,
 } from '@eps-nibiru/eps-db';
 import { ConflictException, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
@@ -17,6 +17,7 @@ export class CheckoutPaymentWorkerService implements OnModuleInit, OnModuleDestr
     private readonly providers: PaymentProviderRepository,
     private readonly ledger: TicketPaymentRepository,
     private readonly inventory: TicketInventoryService,
+    private readonly webhooks: PaymentWebhookRepository,
   ) {}
 
   onModuleInit(): void {
@@ -48,9 +49,7 @@ export class CheckoutPaymentWorkerService implements OnModuleInit, OnModuleDestr
       case 'queued': return this.begin(job, manager);
       case 'routing': return this.route(job, manager);
       case 'authorizing': return this.resolveAttempt(job, manager);
-      case 'reconciling':
-        // The mock status lookup reads the persisted capture from the original provider.
-        return this.checkouts.transition(job.id, 'captured', manager, { attemptId: job.attemptId });
+      case 'reconciling': return this.reconcile(job, manager);
       case 'captured': return this.settle(job, manager);
     }
   }
@@ -75,19 +74,33 @@ export class CheckoutPaymentWorkerService implements OnModuleInit, OnModuleDestr
 
   private async resolveAttempt(job: CheckoutPaymentInterface, manager: EntityManager): Promise<void> {
     const attempt = await this.providers.findAttempt(job.attemptId!, manager);
-    const captured = attempt.mode === 'healthy' || attempt.mode === 'timeout_after_charge';
-    const technicalFailure = attempt.mode === 'decline' ? null : attempt.mode !== 'healthy';
-    await this.providers.reportAttempt(attempt, technicalFailure, captured, manager);
+    const received = await this.webhooks.findOutcome(attempt.id, manager);
+    if (!received && attempt.mode === 'timeout_after_charge') {
+      await this.providers.reportAttempt(attempt, true, true, manager);
+      return this.checkouts.transition(job.id, 'reconciling', manager, { attemptId: attempt.id, delayMs: attempt.verificationDelayMs });
+    }
 
-    if (attempt.mode === 'decline') {
+    const outcome = received ?? (attempt.mode === 'healthy' ? 'succeeded' : attempt.mode === 'decline' ? 'failed' : 'unavailable');
+    if (!received) {
+      await this.webhooks.recordSimulated(attempt.providerCode, { attemptId: attempt.id, outcome }, manager);
+    }
+    await this.providers.reportAttempt(attempt, outcome === 'failed' ? null : outcome === 'unavailable', outcome === 'succeeded', manager);
+
+    if (outcome === 'failed') {
       await this.withHold(() => this.inventory.restorePayment(job.inventoryId, job.customerId, job.holdId, job.id));
       return this.fail(job, manager, 'The mock payment was declined.');
     }
-    if (attempt.mode === 'timeout_after_charge') {
-      await this.checkouts.transition(job.id, 'reconciling', manager, { attemptId: attempt.id, delayMs: attempt.verificationDelayMs });
-    } else {
-      await this.checkouts.transition(job.id, captured ? 'captured' : 'routing', manager, { attemptId: attempt.id });
+    return this.checkouts.transition(job.id, outcome === 'succeeded' ? 'captured' : 'routing', manager, { attemptId: attempt.id });
+  }
+
+  private async reconcile(job: CheckoutPaymentInterface, manager: EntityManager): Promise<void> {
+    const attempt = await this.providers.findAttempt(job.attemptId!, manager);
+    // The mock status lookup reads the persisted capture from the original provider.
+    if (!attempt.capturedAt) throw new Error('The mock provider has no capture receipt');
+    if (!(await this.webhooks.findOutcome(attempt.id, manager))) {
+      await this.webhooks.recordSimulated(attempt.providerCode, { attemptId: attempt.id, outcome: 'succeeded' }, manager);
     }
+    return this.checkouts.transition(job.id, 'captured', manager, { attemptId: attempt.id });
   }
 
   private async settle(job: CheckoutPaymentInterface, manager: EntityManager): Promise<void> {

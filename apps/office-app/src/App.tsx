@@ -15,6 +15,9 @@ const AnalyticsPage = lazy(() =>
 const EventAnalyticsPage = lazy(() =>
   import('./pages/event-analytics/EventAnalyticsPage').then((module) => ({ default: module.EventAnalyticsPage })),
 );
+const MissionControlPage = lazy(() =>
+  import('./pages/mission-control/MissionControlPage').then((module) => ({ default: module.MissionControlPage })),
+);
 
 function AnalyticsLoading() {
   return <div className="page" aria-busy="true" />;
@@ -34,6 +37,13 @@ function CurrentPage() {
   }
   if (pathname === '/payment-providers') {
     return <PaymentProvidersPage />;
+  }
+  if (pathname === '/mission-control') {
+    return (
+      <Suspense fallback={<AnalyticsLoading />}>
+        <MissionControlPage />
+      </Suspense>
+    );
   }
   const analyticsMatch = /^\/events\/([^/]+)\/analytics$/.exec(pathname);
   if (analyticsMatch) {

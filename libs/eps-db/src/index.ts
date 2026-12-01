@@ -47,6 +47,8 @@ export { TicketPaymentRepository } from './repositories/ticket-payment.repositor
 export { CheckoutPaymentsDataModule } from './checkout-payments-data.module';
 export { CheckoutPaymentRepository } from './repositories/checkout-payment.repository';
 export { PaymentProviderRepository } from './repositories/payment-provider.repository';
+export { PaymentWebhookRepository } from './repositories/payment-webhook.repository';
+export { paymentWebhookOutcomes, type PaymentWebhookInterface } from './interfaces/payment-webhook.interface';
 export { paymentProviderModes, type PaymentProviderInterface } from './interfaces/payment-provider.interface';
 export type { CheckoutPaymentInterface } from './interfaces/checkout-payment.interface';
 export type { CheckoutPaymentAttemptInterface } from './interfaces/checkout-payment-attempt.interface';

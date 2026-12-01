@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { randomBytes, randomUUID } = require('node:crypto');
+const { createHmac, randomBytes, randomUUID } = require('node:crypto');
 const { test } = require('node:test');
 const { setTimeout: delay } = require('node:timers/promises');
 const { NestFactory } = require('@nestjs/core');
@@ -21,17 +21,18 @@ async function startApi(name, context) {
   const root = `../dist/apps/${name}`;
   const { AppModule } = require(`${root}/apps/${name}/src/app.module.js`);
   const { configureHttpApi } = require(`${root}/libs/common/src/http/configure-http-api.utils.js`);
-  const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+  const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false, rawBody: name === 'billing-api' });
   context.after(() => app.close());
   configureHttpApi(app, 'UNUSED_TEST_CORS', 5173);
   await app.listen(0, '127.0.0.1');
   const base = await app.getUrl();
-  return async (path, status, { method = 'GET', token, body } = {}) => {
+  return async (path, status, { method = 'GET', token, body, headers } = {}) => {
     const response = await fetch(base + path, {
       method,
       headers: {
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...headers,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -313,7 +314,7 @@ test('office-configured payments fail over, probe recovery, and issue tickets on
   const dashboard = await startApi('dashboard-api', context);
   const customer = await startApi('api', context);
   const office = await startApi('office-api', context);
-  await startApi('billing-api', context);
+  const billing = await startApi('billing-api', context);
   const { issueBearerSession } = require('../dist/apps/api/libs/common/src/authentication/bearer-session.utils.js');
   const officeTokenFor = (id) => issueBearerSession({ id, sessionVersion: 1 }, {
     issuer: 'eps-office-api', audience: 'office', secretVariable: 'OFFICE_SESSION_SECRET', expiresIn: 300,
@@ -329,6 +330,16 @@ test('office-configured payments fail over, probe recovery, and issue tickets on
   const settingsPath = '/billing/payment-providers';
   await office(settingsPath, 401);
   await office(settingsPath, 403, { token: officeTokenFor(staffId) });
+  await office('/mission-control', 401);
+  await office('/mission-control', 403, { token: officeTokenFor(staffId) });
+  const mission = (command, status = 200) => office('/mission-control/commands', status, {
+    method: 'POST', token: officeTokenFor(adminId), body: { command },
+  });
+  await mission('invalid-command', 400);
+  assert.equal((await mission('start')).status, 'running');
+  assert.ok((await mission('outage')).incidents.outage > 0);
+  assert.equal((await mission('pause')).status, 'paused');
+  assert.equal((await mission('reset')).status, 'ready');
   const listProviders = () => office(settingsPath, 200, { token: officeTokenFor(adminId) });
   const setProvider = (code, mode, latencyMs = 100, enabled = true) => office(`${settingsPath}/${code}`, 200, {
     method: 'PUT', token: officeTokenFor(adminId), body: { enabled, mode, latencyMs },
@@ -433,6 +444,57 @@ test('office-configured payments fail over, probe recovery, and issue tickets on
   await begin(declinedShopper);
   assert.equal((await finish(declinedShopper)).status, 'paid');
 
+  const webhookSecret = randomBytes(32).toString('hex');
+  const previousWebhookSecret = process.env.BILLING_WEBHOOK_SECRET_PROCESSOR_A;
+  process.env.BILLING_WEBHOOK_SECRET_PROCESSOR_A = webhookSecret;
+  context.after(() => {
+    if (previousWebhookSecret === undefined) delete process.env.BILLING_WEBHOOK_SECRET_PROCESSOR_A;
+    else process.env.BILLING_WEBHOOK_SECRET_PROCESSOR_A = previousWebhookSecret;
+  });
+
+  const sendWebhook = (body, key, status = 200, valid = true) => billing('/payments/webhooks/processor-a', status, {
+    method: 'POST', body, headers: {
+      'Idempotency-Key': key,
+      'X-Payment-Signature': 'sha256=' + createHmac('sha256', valid ? webhookSecret : 'incorrect-secret')
+        .update(`processor-a.${key}.${JSON.stringify(body)}`).digest('hex'),
+    },
+  });
+  async function awaitingWebhook(mode) {
+    await setProvider('processor-a', mode, 10_000);
+    const shopper = await prepare();
+    const payment = await begin(shopper);
+    let attempt;
+    await eventually(async () => {
+      const { rows } = await database.query(`
+        SELECT attempt_id AS id FROM checkout_payments WHERE id = $1 AND state = 'authorizing'
+      `, [payment.id]);
+      [attempt] = rows;
+      return attempt;
+    });
+    return { shopper, attemptId: attempt.id };
+  }
+
+  const succeeded = await awaitingWebhook('decline');
+  const successEvent = { attemptId: succeeded.attemptId, outcome: 'succeeded' };
+  const successKey = randomUUID();
+  await sendWebhook(successEvent, successKey, 401, false);
+  const deliveries = await Promise.all([sendWebhook(successEvent, successKey), sendWebhook(successEvent, successKey)]);
+  assert.deepEqual(deliveries.map(({ duplicate }) => duplicate).sort(), [false, true]);
+  const settled = await finish(succeeded.shopper);
+  assert.equal(settled.status, 'paid');
+  assert.equal(settled.ticketIds.length, 1);
+  assert.deepEqual(await sendWebhook(successEvent, successKey), { duplicate: true });
+  await sendWebhook({ ...successEvent, outcome: 'failed' }, successKey, 409);
+
+  const failed = await awaitingWebhook('healthy');
+  const failureEvent = { attemptId: failed.attemptId, outcome: 'failed' };
+  const failureKey = randomUUID();
+  assert.deepEqual(await sendWebhook(failureEvent, failureKey), { duplicate: false });
+  assert.equal((await finish(failed.shopper)).status, 'failed');
+  assert.deepEqual(await sendWebhook(failureEvent, failureKey), { duplicate: true });
+  await sendWebhook({ ...failureEvent, outcome: 'succeeded' }, randomUUID(), 409);
+  await setProvider('processor-a', 'healthy');
+
   await database.query('UPDATE event_ticket_tiers SET issued_quantity = capacity WHERE id = $1', [tierId]);
   const refunded = await pay();
   assert.equal(refunded.status, 'refunded');
@@ -442,7 +504,7 @@ test('office-configured payments fail over, probe recovery, and issue tickets on
     FROM event_ticket_payments AS payment LEFT JOIN event_ticket_refunds AS refund ON refund.payment_id = payment.id
     WHERE payment.event_id = $1
   `, [eventId]);
-  assert.deepEqual(ledger, { payments: 27, refunds: 1 });
+  assert.deepEqual(ledger, { payments: 28, refunds: 1 });
   const analytics = await office('/analytics/payment-providers', 200, { token: officeTokenFor(adminId) });
   assert.ok(analytics.reroutes >= 2);
   assert.ok(analytics.failures.some((failure) => failure.providerCode === 'processor-a' && failure.mode === 'timeout_after_charge'));

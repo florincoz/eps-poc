@@ -8,7 +8,8 @@ const providerColumns = `code, name, priority, enabled, mode, latency_ms AS "lat
   failure_threshold_percent AS "failureThresholdPercent", failure_window_seconds AS "failureWindowSeconds",
   minimum_outcomes AS "minimumOutcomes", cooldown_seconds AS "cooldownSeconds", verification_delay_ms AS "verificationDelayMs",
   open_until AS "openUntil", probe_id AS "probeId", probe_until AS "probeUntil", sample_since AS "sampleSince"`;
-const attemptColumns = `id, provider_code AS "providerCode", mode, captured_at AS "capturedAt", verification_delay_ms AS "verificationDelayMs"`;
+const attemptColumns = `id, provider_code AS "providerCode", mode, captured_at AS "capturedAt",
+  reported_at AS "reportedAt", technical_failure AS "technicalFailure", verification_delay_ms AS "verificationDelayMs"`;
 
 @Injectable()
 export class PaymentProviderRepository {
@@ -113,7 +114,7 @@ export class PaymentProviderRepository {
         SELECT provider.code,
           count(*) FILTER (WHERE attempt.reported_at >= clock_timestamp() - INTERVAL '24 hours')::integer AS outcomes,
           count(*) FILTER (WHERE attempt.technical_failure AND attempt.reported_at >= clock_timestamp() - INTERVAL '24 hours')::integer AS failures,
-          count(*) FILTER (WHERE attempt.mode = 'decline' AND attempt.reported_at >= clock_timestamp() - INTERVAL '24 hours')::integer AS declines,
+          count(*) FILTER (WHERE attempt.technical_failure IS NULL AND attempt.reported_at >= clock_timestamp() - INTERVAL '24 hours')::integer AS declines,
           count(*) FILTER (WHERE attempt.technical_failure IS NOT NULL AND attempt.reported_at >= clock_timestamp() - make_interval(secs => provider.failure_window_seconds)
             AND (provider.sample_since IS NULL OR attempt.reported_at > provider.sample_since))::integer AS "sampleOutcomes",
           count(*) FILTER (WHERE attempt.technical_failure AND attempt.reported_at >= clock_timestamp() - make_interval(secs => provider.failure_window_seconds)

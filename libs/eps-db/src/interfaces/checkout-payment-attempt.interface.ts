@@ -5,5 +5,7 @@ export interface CheckoutPaymentAttemptInterface {
   providerCode: string;
   mode: PaymentProviderInterface['mode'];
   capturedAt: Date | null;
+  reportedAt: Date | null;
+  technicalFailure: boolean | null;
   verificationDelayMs: number;
 }
